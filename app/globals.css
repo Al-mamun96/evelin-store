@@ -194,3 +194,4 @@ body:has(.studio-root)>.announcement,body:has(.studio-root) .header,body:has(.st
 .review-state{color:#3d7a4a;font-weight:600}
 .review-empty{color:#6b6259}
 .detail-sku{color:#9a8f82;font-size:.8rem;margin-top:2px}
+.reorder-input{width:64px;border:1px solid #ddd3c4;border-radius:6px;padding:4px 6px;font:inherit}

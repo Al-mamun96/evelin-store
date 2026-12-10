@@ -4,5 +4,7 @@ export async function register() {
     startCourierAutoSync();
     const { startRecoverySweep } = await import('./lib/checkouts.ts');
     startRecoverySweep();
+    const { startLowStockSweep } = await import('./lib/inventory-insights.ts');
+    startLowStockSweep();
   }
 }
