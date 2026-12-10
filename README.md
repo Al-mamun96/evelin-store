@@ -5,6 +5,7 @@ A mobile-first fashion store for Evelin, inspired by the collection-first shoppi
 ## What is included
 
 - Responsive storefront, dynamic categories, product details, size guidance, shopping bag and Bangladesh cash-on-delivery checkout.
+- Analytics dashboard with Today/7/30-day/all-time ranges: delivered revenue with previous-period comparison, order funnel, return rate, cash with courier, new vs repeat customers, daily revenue chart, top products/sizes and zone breakdown (Dhaka-time days).
 - Password-protected **Store Studio at `/admin`** with English labels and Bangla guidance.
 - Product create/edit/delete/restore, duplicate, draft/publish, categories, prices, colours, sizes, size guidance and photo upload.
 - Homepage title, announcement, banner photo, descriptions, section headings and brand story editor.
