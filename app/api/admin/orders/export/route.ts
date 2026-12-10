@@ -1,0 +1,3 @@
+import {guard} from '@/lib/admin-api';
+import {exportOrders} from '@/lib/orders';
+export async function GET(request:Request){const denied=await guard(request);if(denied)return denied;const url=new URL(request.url);const csv=exportOrders(url.searchParams.get('q')||'',url.searchParams.get('status')||'All',{from:url.searchParams.get('from')||undefined,to:url.searchParams.get('to')||undefined,courier:url.searchParams.get('courier')||undefined});return new Response('﻿'+csv,{headers:{'Content-Type':'text/csv; charset=utf-8','Content-Disposition':'attachment; filename="evelin-orders.csv"','Cache-Control':'no-store'}});}
