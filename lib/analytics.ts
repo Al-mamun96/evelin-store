@@ -3,16 +3,16 @@ export type AnalyticsRange=1|7|30|0;
 export type DayPoint={label:string;orders:number;revenue:number};
 export type Analytics={
  range:AnalyticsRange;
- totals:{orders:number;delivered:number;cancelled:number;pending:number;revenue:number;aov:number;returnRate:number;codPending:number;codCollected:number;newCustomers:number;repeatCustomers:number;unitsSold:number};
+ totals:{orders:number;delivered:number;cancelled:number;pending:number;revenue:number;aov:number;returnRate:number;codPending:number;codCollected:number;newCustomers:number;repeatCustomers:number;unitsSold:number;cogs:number;grossProfit:number;margin:number;hasCosts:boolean;advances:number;returnedValue:number;deliveryCollected:number};
  previous:{orders:number;revenue:number}|null;
  daily:DayPoint[];
  funnel:{status:string;count:number}[];
- topProducts:{name:string;quantity:number;revenue:number}[];
+ topProducts:{name:string;quantity:number;revenue:number;profit:number}[];
  topSizes:{size:string;quantity:number}[];
  courier:{group:string;count:number}[];
  zones:{zone:string;orders:number;revenue:number}[];
 };
-type OrderRow={status:string;total:number;advance:number;phone:string;items:string;zone_label:string;created_at:string};
+type OrderRow={status:string;total:number;subtotal:number;discount:number;delivery:number;advance:number;phone:string;items:string;zone_label:string;created_at:string};
 const DHAKA_OFFSET_MS=6*60*60*1000;
 function dhakaDayStart(daysAgo:number,now=new Date()){
  const dhaka=new Date(now.getTime()+DHAKA_OFFSET_MS);
@@ -25,7 +25,7 @@ function ordersBetween(from:string|null,to:string|null):OrderRow[]{
  const where:string[]=[],params:string[]=[];
  if(from){where.push('created_at>=?');params.push(from);}
  if(to){where.push('created_at<?');params.push(to);}
- return db().prepare('SELECT status,total,advance,phone,items,zone_label,created_at FROM orders'+(where.length?' WHERE '+where.join(' AND '):'')).all(...params) as unknown as OrderRow[];
+ return db().prepare('SELECT status,total,subtotal,discount,delivery,advance,phone,items,zone_label,created_at FROM orders'+(where.length?' WHERE '+where.join(' AND '):'')).all(...params) as unknown as OrderRow[];
 }
 function courierGroup(status:string|null){
  if(status==='delivered')return 'Delivered';
@@ -48,15 +48,18 @@ export function analytics(range:AnalyticsRange):Analytics{
  for(const row of db().prepare('SELECT phone,MIN(created_at) AS first_at FROM orders GROUP BY phone').all() as unknown as {phone:string;first_at:string}[])firstSeen.set(row.phone,row.first_at);
  const windowPhones=new Set(orders.map(o=>o.phone));
  const newCustomers=[...windowPhones].filter(phone=>inWindow(firstSeen.get(phone)||'')).length;
- const productMap=new Map<string,{quantity:number;revenue:number}>(),sizeMap=new Map<string,number>();
- let unitsSold=0;
- for(const order of orders){
-  if(order.status==='Cancelled')continue;
-  for(const item of JSON.parse(order.items) as {name:string;size:string;quantity:number;price:number}[]){
-   const entry=productMap.get(item.name)||{quantity:0,revenue:0};entry.quantity+=item.quantity;entry.revenue+=item.price*item.quantity;productMap.set(item.name,entry);
+ const productMap=new Map<string,{quantity:number;revenue:number;profit:number}>(),sizeMap=new Map<string,number>();
+ let unitsSold=0,cogs=0,goodsRevenue=0;
+ for(const order of delivered){
+  goodsRevenue+=order.subtotal-order.discount;
+  for(const item of JSON.parse(order.items) as {name:string;size:string;quantity:number;price:number;cost?:number}[]){
+   const cost=(item.cost??0)*item.quantity;cogs+=cost;
+   const entry=productMap.get(item.name)||{quantity:0,revenue:0,profit:0};entry.quantity+=item.quantity;entry.revenue+=item.price*item.quantity;entry.profit+=item.price*item.quantity-cost;productMap.set(item.name,entry);
    sizeMap.set(item.size,(sizeMap.get(item.size)||0)+item.quantity);unitsSold+=item.quantity;
   }
  }
+ const grossProfit=goodsRevenue-cogs;
+ const returnedOrders=courierRows.filter(c=>inWindow(c.created_at)&&(c.delivery_status==='cancelled'||c.delivery_status==='partial_delivered'||(c.state==='booked'&&c.status==='Cancelled')));
  const daily:DayPoint[]=[];
  if(range===1){
   const today=dhakaDayStart(0,now);
@@ -96,7 +99,14 @@ export function analytics(range:AnalyticsRange):Analytics{
    codCollected:revenue,
    newCustomers,
    repeatCustomers:windowPhones.size-newCustomers,
-   unitsSold
+   unitsSold,
+   cogs,
+   grossProfit,
+   margin:goodsRevenue?Math.round(grossProfit/goodsRevenue*1000)/10:0,
+   hasCosts:cogs>0,
+   advances:orders.filter(o=>o.status!=='Cancelled').reduce((s,o)=>s+o.advance,0),
+   returnedValue:returnedOrders.reduce((s,c)=>s+c.total,0),
+   deliveryCollected:delivered.reduce((s,o)=>s+o.delivery,0)
   },
   previous,
   daily,

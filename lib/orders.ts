@@ -3,14 +3,14 @@ import {z} from 'zod';
 import {db,transaction,audit,changeStock} from './db.ts';
 import {getProduct} from './products.ts';
 import {deliveryFor} from './store-settings.ts';
-export type OrderItem={id:string;size:string;quantity:number;name:string;price:number;color:string};
+export type OrderItem={id:string;size:string;quantity:number;name:string;price:number;color:string;cost?:number};
 export type Order={id:string;request_key:string;customer:string;phone:string;address:string;zone:string;zone_label:string;note:string;items:OrderItem[];subtotal:number;delivery:number;discount:number;advance:number;total:number;status:string;created_at:string;version:number;source:string;courier?:Courier};
 export type Courier={order_id:string;state:string;consignment_id:string|null;tracking_code:string|null;delivery_status:string|null;message:string;updated_at:string};
 export const orderSchema=z.object({
  requestKey:z.string().uuid(),customer:z.string().trim().min(2).max(100),phone:z.string().trim().regex(/^(?:\+?88)?01[3-9]\d{8}$/,'Enter a valid Bangladesh mobile number'),address:z.string().trim().min(10).max(500),zone:z.string().min(1).max(30),note:z.string().trim().max(500).default(''),items:z.array(z.object({id:z.string(),size:z.string(),quantity:z.number().int().min(1).max(100)})).min(1).max(50)
 });
 const adminSchema=orderSchema.extend({version:z.number().int().optional(),discount:z.number().int().min(0).max(10000000).default(0),advance:z.number().int().min(0).max(10000000).default(0),delivery:z.number().int().min(0).max(10000).optional()});
-export function getOrder(id:string):Order|undefined{const row=db().prepare('SELECT * FROM orders WHERE id=?').get(id);if(!row)return;const courier=db().prepare('SELECT * FROM courier WHERE order_id=?').get(id);return {...row,items:JSON.parse(String(row.items)),courier:courier?{...courier}:undefined} as unknown as Order;}
+export function getOrder(id:string):Order|undefined{const row=db().prepare('SELECT * FROM orders WHERE id=?').get(id);if(!row)return;const courier=db().prepare('SELECT * FROM courier WHERE order_id=?').get(id);const items=(JSON.parse(String(row.items)) as OrderItem[]).map(item=>({...item,cost:item.cost??0}));return {...row,items,courier:courier?{...courier}:undefined} as unknown as Order;}
 export function listOrders(page=1,q='',status='All'){
  const params:(string|number)[]=[];const where:string[]=[];
  if(q){where.push('(id LIKE ? OR customer LIKE ? OR phone LIKE ?)');params.push(...Array(3).fill('%'+q.slice(0,100)+'%'));}
@@ -29,7 +29,7 @@ function reserve(items:z.infer<typeof orderSchema>['items'],reason:string,old:Or
   if(!product||(!previous&&(product.deleted||!product.active||!product.sizes.includes(item.size))))throw new Error('A selected product or size is no longer available.');
   if(previous&&(product.deleted||!product.active||!product.sizes.includes(item.size))&&item.quantity>previous.quantity)throw new Error('Cannot increase a retired product. Choose an available product.');
   changeStock(item.id,item.size,-item.quantity,reason);
-  return {...item,name:previous?.name||product.name,price:previous?.price??product.price,color:previous?.color||product.color};
+  return {...item,name:previous?.name||product.name,price:previous?.price??product.price,color:previous?.color||product.color,cost:previous?.cost??product.costPrice??0};
  });
 }
 export function createOrder(raw:unknown,admin=false){
