@@ -6,5 +6,7 @@ export async function register() {
     startRecoverySweep();
     const { startLowStockSweep } = await import('./lib/inventory-insights.ts');
     startLowStockSweep();
+    const { startBackupSweep } = await import('./lib/backup-status.ts');
+    startBackupSweep();
   }
 }
