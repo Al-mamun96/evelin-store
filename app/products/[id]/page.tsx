@@ -14,7 +14,11 @@ import {ProductCard} from '@/components/product-card';
 export const dynamic='force-dynamic';
 export async function generateMetadata({params}:{params:Promise<{id:string}>}){
  const {id}=await params,p=getProducts().find(p=>p.id===id);if(!p)notFound();
- return pageMetadata('/products/'+id,p.name,productSummary(p),p.image);
+ const settings=getSettings(),stock=inventory().filter(i=>i.product_id===id);
+ const metadata=pageMetadata('/products/'+id,p.seoTitle||p.name,p.seoDescription||productSummary(p),p.image);
+ if(p.seoKeywords)metadata.keywords=p.seoKeywords.split(',').map(k=>k.trim()).filter(Boolean);
+ metadata.other={'product:price:amount':String(p.price),'product:price:currency':'BDT','product:availability':stock.some(i=>i.stock>0)?'in stock':'out of stock','product:brand':settings.storeName,...(p.sku?{'product:retailer_item_id':p.sku}:{})};
+ return metadata;
 }
 export default async function ProductPage({params}:{params:Promise<{id:string}>}){
  const products=getProducts(),{id}=await params,p=products.find(p=>p.id===id);if(!p)notFound();

@@ -2,7 +2,7 @@ export type Variation = {id: string; label: string; image: string};
 export type Product = {
   id: string; name: string; category: string; price: number; image: string;
   color: string; hex: string; description: string; fabric: string;
-  sizes: string[]; badge?: string; sizeGuide?: string; costPrice?: number; compareAtPrice?: number; saleEndsAt?: string; rating?: {average: number; count: number}; sku?: string;
+  sizes: string[]; badge?: string; sizeGuide?: string; costPrice?: number; compareAtPrice?: number; saleEndsAt?: string; rating?: {average: number; count: number}; sku?: string; seoTitle?: string; seoDescription?: string; seoKeywords?: string;
   gallery?: string[]; variations?: Variation[]; showVariations?: boolean;
   active?: boolean; deleted?: boolean; version?: number;
 };

@@ -1,0 +1,44 @@
+import {test,after} from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {randomUUID} from 'node:crypto';
+const dir=mkdtempSync(join(tmpdir(),'evelin-seo-timeline-'));
+process.env.DATABASE_PATH=join(dir,'store.sqlite');process.env.SESSION_SECRET='local-test-only-secret-with-at-least-32-characters';
+const {db}=await import('../lib/db.ts');
+const {saveProduct,getProduct,getProducts}=await import('../lib/products.ts');
+const {saveCategory,updateCategory,getCategories}=await import('../lib/categories.ts');
+const {createOrder,setOrderStatus}=await import('../lib/orders.ts');
+const {orderTimeline,addOrderNote}=await import('../lib/order-timeline.ts');
+test('product SEO fields save and round-trip',()=>{
+ const p=saveProduct({name:'SEO Panjabi',category:'Panjabi',price:1490,image:'/images/panjabi.webp',color:'Navy',hex:'#112244',description:'SEO test product',fabric:'Cotton',sizes:['M'],active:true,initialStock:5,seoTitle:'Kids Panjabi Pajama Set — Eid Collection',seoDescription:'Premium cotton kids panjabi pajama set, sizes 1–12 years. Cash on delivery.',seoKeywords:'kids panjabi, panjabi pajama set'});
+ const saved=getProduct(p.id)!;
+ assert.equal(saved.seoTitle,'Kids Panjabi Pajama Set — Eid Collection');
+ assert.equal(saved.seoKeywords,'kids panjabi, panjabi pajama set');
+ assert.throws(()=>saveProduct({id:p.id,version:saved.version,name:'SEO Panjabi',category:'Panjabi',price:1490,image:'/images/panjabi.webp',color:'Navy',hex:'#112244',description:'SEO test product',fabric:'Cotton',sizes:['M'],active:true,seoTitle:'x'.repeat(71)}));
+});
+test('category descriptions save with version checks',()=>{
+ const category=saveCategory({name:'Kids Eid'});
+ assert.equal(category.description,'');
+ const updated=updateCategory({id:category.id,version:category.version,description:'Premium Eid panjabi sets for boys 1–12 years.'});
+ assert.equal(updated.description,'Premium Eid panjabi sets for boys 1–12 years.');
+ assert.throws(()=>updateCategory({id:category.id,version:category.version,description:'stale write'}),/changed/);
+ assert.equal(getCategories().find(c=>c.id===category.id)?.description,'Premium Eid panjabi sets for boys 1–12 years.');
+});
+test('order timeline merges lifecycle, notes and actors',()=>{
+ const product=getProducts('all')[0];
+ const order=createOrder({requestKey:randomUUID(),customer:'Timeline Buyer',phone:'01711112223',address:'Test road, Dhaka, Bangladesh',zone:'dhaka',items:[{id:product.id,size:'M',quantity:1}]},false);
+ setOrderStatus(order.id,'Confirmed');
+ addOrderNote({orderId:order.id,note:'Customer asked to deliver after 5pm.'});
+ setOrderStatus(order.id,'Shipped');
+ const timeline=orderTimeline(order.id);
+ const titles=timeline.map(e=>e.title);
+ assert.equal(titles[0],'Order placed on website');
+ assert.ok(titles.includes('Order status'));
+ assert.ok(titles.includes('Internal note'));
+ assert.ok(timeline.some(e=>e.detail.includes('after 5pm')));
+ assert.ok(timeline.every((e,i)=>i===0||timeline[i-1].at<=e.at));
+ assert.equal(orderTimeline('missing-order').length,0);
+});
+after(()=>{db().close();rmSync(dir,{recursive:true,force:true});});
