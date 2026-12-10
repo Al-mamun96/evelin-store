@@ -11,14 +11,34 @@ export const orderSchema=z.object({
 });
 const adminSchema=orderSchema.extend({version:z.number().int().optional(),discount:z.number().int().min(0).max(10000000).default(0),advance:z.number().int().min(0).max(10000000).default(0),delivery:z.number().int().min(0).max(10000).optional()});
 export function getOrder(id:string):Order|undefined{const row=db().prepare('SELECT * FROM orders WHERE id=?').get(id);if(!row)return;const courier=db().prepare('SELECT * FROM courier WHERE order_id=?').get(id);const items=(JSON.parse(String(row.items)) as OrderItem[]).map(item=>({...item,cost:item.cost??0}));return {...row,items,courier:courier?{...courier}:undefined} as unknown as Order;}
-export function listOrders(page=1,q='',status='All'){
+export type OrderFilters={from?:string;to?:string;courier?:string};
+function orderClause(q:string,status:string,filters:OrderFilters){
  const params:(string|number)[]=[];const where:string[]=[];
  if(q){where.push('(id LIKE ? OR customer LIKE ? OR phone LIKE ?)');params.push(...Array(3).fill('%'+q.slice(0,100)+'%'));}
  if(status!=='All'){where.push('status=?');params.push(status);}
- const clause=where.length?' WHERE '+where.join(' AND '):'';
+ if(filters.from){where.push('created_at>=?');params.push(filters.from+' 00:00:00');}
+ if(filters.to){where.push('created_at<=?');params.push(filters.to+' 23:59:59');}
+ if(filters.courier==='booked')where.push("id IN (SELECT order_id FROM courier WHERE state='booked')");
+ if(filters.courier==='not-booked')where.push("id NOT IN (SELECT order_id FROM courier WHERE state='booked')");
+ if(filters.courier==='on-the-way')where.push("id IN (SELECT order_id FROM courier WHERE state='booked' AND delivery_status NOT IN ('delivered','cancelled','partial_delivered'))");
+ if(filters.courier==='delivered')where.push("id IN (SELECT order_id FROM courier WHERE delivery_status='delivered')");
+ if(filters.courier==='returned')where.push("id IN (SELECT order_id FROM courier WHERE delivery_status IN ('cancelled','partial_delivered'))");
+ return {clause:where.length?' WHERE '+where.join(' AND '):'',params};
+}
+export function listOrders(page=1,q='',status='All',filters:OrderFilters={}){
+ const {clause,params}=orderClause(q,status,filters);
  const total=Number(db().prepare('SELECT COUNT(*) AS n FROM orders'+clause).get(...params)!.n);
  const ids=db().prepare('SELECT id FROM orders'+clause+' ORDER BY rowid DESC LIMIT 20 OFFSET ?').all(...params,(Math.max(1,page)-1)*20);
  return {orders:ids.map(r=>getOrder(String(r.id))!),total,page};
+}
+const csvCell=(value:unknown)=>{const text=String(value??'');return /[",\n]/.test(text)?'"'+text.replace(/"/g,'""')+'"':text;};
+export function exportOrders(q='',status='All',filters:OrderFilters={}){
+ const {clause,params}=orderClause(q,status,filters);
+ const ids=db().prepare('SELECT id FROM orders'+clause+' ORDER BY rowid DESC LIMIT 1000').all(...params);
+ const header=['Order','Date (UTC)','Customer','Phone','Address','Zone','Items','Subtotal','Discount','Delivery','Advance','Total','COD due','Status','Consignment','Courier status'];
+ const lines=[header.join(',')];
+ for(const row of ids){const o=getOrder(String(row.id))!;lines.push([o.id,o.created_at,o.customer,o.phone,o.address,o.zone_label||o.zone,o.items.map(i=>i.name+' ('+i.size+') x'+i.quantity).join('; '),o.subtotal,o.discount,o.delivery,o.advance,o.total,o.total-o.advance,o.status,o.courier?.consignment_id||'',o.courier?.delivery_status||''].map(csvCell).join(','));}
+ return lines.join('\n');
 }
 function reserve(items:z.infer<typeof orderSchema>['items'],reason:string,old:OrderItem[]=[],admin=false){
  const merged=new Map<string,{id:string;size:string;quantity:number}>();
