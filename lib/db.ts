@@ -70,7 +70,8 @@ export function rateLimit(key: string, max: number, seconds: number) {
   const row = db().prepare('INSERT INTO limits VALUES (?,1,?) ON CONFLICT(key) DO UPDATE SET count=count+1 RETURNING count').get(key,now+seconds) as {count:number};
   return row.count <= max;
 }
-export function transaction<T>(work:()=>T):T {const conn=db();conn.exec('BEGIN IMMEDIATE');try{const result=work();conn.exec('COMMIT');return result;}catch(error){conn.exec('ROLLBACK');throw error;}}
+let transactionDepth=0;
+export function transaction<T>(work:()=>T):T {const conn=db();if(transactionDepth>0)return work();conn.exec('BEGIN IMMEDIATE');transactionDepth++;try{const result=work();transactionDepth--;conn.exec('COMMIT');return result;}catch(error){transactionDepth--;conn.exec('ROLLBACK');throw error;}}
 export function audit(action:string,target:string,detail=''){db().prepare('INSERT INTO activity(action,target,detail) VALUES (?,?,?)').run(action,target,detail);}
 export function changeStock(id:string,size:string,delta:number,reason:string){
   const row=db().prepare('UPDATE inventory SET stock=stock+? WHERE product_id=? AND size=? AND stock+?>=0 RETURNING stock').get(delta,id,size,delta);

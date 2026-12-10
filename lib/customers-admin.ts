@@ -3,7 +3,7 @@ import {db,audit} from './db.ts';
 import {getOrder} from './orders.ts';
 export type CustomerSummary={phone:string;name:string;orders:number;delivered:number;returned:number;cancelled:number;spent:number;codDue:number;firstOrder:string;lastOrder:string;risk:'high'|'watch'|'ok';registered:boolean;email:string;note:string};
 export type CustomerDetail=CustomerSummary&{history:{id:string;status:string;total:number;created_at:string;courierStatus:string|null}[]};
-function notesTable(){db().exec("CREATE TABLE IF NOT EXISTS customer_notes(phone TEXT PRIMARY KEY,note TEXT NOT NULL DEFAULT '',updated_at TEXT NOT NULL DEFAULT(datetime('now')))");}
+function notesTable(){db().exec("CREATE TABLE IF NOT EXISTS customer_notes(phone TEXT PRIMARY KEY,note TEXT NOT NULL DEFAULT '',updated_at TEXT NOT NULL DEFAULT(datetime('now')))");db().exec("CREATE TABLE IF NOT EXISTS returns(id TEXT PRIMARY KEY,order_id TEXT NOT NULL,items TEXT NOT NULL,reason TEXT NOT NULL,condition TEXT NOT NULL DEFAULT 'resellable',refund_goods INTEGER NOT NULL DEFAULT 0,refund_delivery INTEGER NOT NULL DEFAULT 0,refund_total INTEGER NOT NULL DEFAULT 0,refund_method TEXT NOT NULL DEFAULT '',refund_ref TEXT NOT NULL DEFAULT '',refund_status TEXT NOT NULL DEFAULT 'pending',created_at TEXT NOT NULL DEFAULT(datetime('now')))");}
 function registeredByPhone(){
  const map=new Map<string,{name:string;email:string}>();
  const exists=db().prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='customers'").get();
@@ -16,14 +16,14 @@ function summaries():CustomerSummary[]{
  const registered=registeredByPhone();
  const notes=new Map<string,string>();
  for(const row of db().prepare('SELECT phone,note FROM customer_notes').all() as unknown as {phone:string;note:string}[])notes.set(row.phone,row.note);
- const rows=db().prepare(`SELECT o.phone,o.customer,o.status,o.total,o.advance,o.created_at,c.state AS courier_state,c.delivery_status FROM orders o LEFT JOIN courier c ON c.order_id=o.id ORDER BY o.created_at ASC`).all() as unknown as {phone:string;customer:string;status:string;total:number;advance:number;created_at:string;courier_state:string|null;delivery_status:string|null}[];
+ const rows=db().prepare(`SELECT o.phone,o.customer,o.status,o.total,o.advance,o.created_at,c.state AS courier_state,c.delivery_status,EXISTS(SELECT 1 FROM returns r WHERE r.order_id=o.id) AS has_return FROM orders o LEFT JOIN courier c ON c.order_id=o.id ORDER BY o.created_at ASC`).all() as unknown as {phone:string;customer:string;status:string;total:number;advance:number;created_at:string;courier_state:string|null;delivery_status:string|null;has_return:number}[];
  const byPhone=new Map<string,CustomerSummary>();
  for(const row of rows){
   const entry=byPhone.get(row.phone)||{phone:row.phone,name:row.customer,orders:0,delivered:0,returned:0,cancelled:0,spent:0,codDue:0,firstOrder:row.created_at,lastOrder:row.created_at,risk:'ok' as const,registered:registered.has(row.phone),email:registered.get(row.phone)?.email||'',note:notes.get(row.phone)||''};
   entry.name=row.customer;entry.orders++;entry.lastOrder=row.created_at;
-  if(row.status==='Delivered'){entry.delivered++;entry.spent+=row.total;}
+  if(row.status==='Delivered'||row.status==='Returned'){entry.delivered++;entry.spent+=row.total;}
   if(row.status==='Cancelled')entry.cancelled++;
-  if(row.delivery_status==='cancelled'||row.delivery_status==='partial_delivered'||(row.courier_state==='booked'&&row.status==='Cancelled'))entry.returned++;
+  if(row.has_return||row.status==='Returned'||row.delivery_status==='cancelled'||row.delivery_status==='partial_delivered'||(row.courier_state==='booked'&&row.status==='Cancelled'))entry.returned++;
   if(row.courier_state==='booked'&&!['Delivered','Cancelled'].includes(row.status))entry.codDue+=row.total-row.advance;
   byPhone.set(row.phone,entry);
  }
