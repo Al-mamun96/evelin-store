@@ -1,0 +1,109 @@
+import {db} from './db.ts';
+export type AnalyticsRange=1|7|30|0;
+export type DayPoint={label:string;orders:number;revenue:number};
+export type Analytics={
+ range:AnalyticsRange;
+ totals:{orders:number;delivered:number;cancelled:number;pending:number;revenue:number;aov:number;returnRate:number;codPending:number;codCollected:number;newCustomers:number;repeatCustomers:number;unitsSold:number};
+ previous:{orders:number;revenue:number}|null;
+ daily:DayPoint[];
+ funnel:{status:string;count:number}[];
+ topProducts:{name:string;quantity:number;revenue:number}[];
+ topSizes:{size:string;quantity:number}[];
+ courier:{group:string;count:number}[];
+ zones:{zone:string;orders:number;revenue:number}[];
+};
+type OrderRow={status:string;total:number;advance:number;phone:string;items:string;zone_label:string;created_at:string};
+const DHAKA_OFFSET_MS=6*60*60*1000;
+function dhakaDayStart(daysAgo:number,now=new Date()){
+ const dhaka=new Date(now.getTime()+DHAKA_OFFSET_MS);
+ dhaka.setUTCHours(0,0,0,0);
+ return new Date(dhaka.getTime()-daysAgo*86400000-DHAKA_OFFSET_MS);
+}
+function stamp(date:Date){return date.toISOString().slice(0,19).replace('T',' ');}
+function dhakaLabel(date:Date){return new Date(date.getTime()+DHAKA_OFFSET_MS).toISOString().slice(5,10);}
+function ordersBetween(from:string|null,to:string|null):OrderRow[]{
+ const where:string[]=[],params:string[]=[];
+ if(from){where.push('created_at>=?');params.push(from);}
+ if(to){where.push('created_at<?');params.push(to);}
+ return db().prepare('SELECT status,total,advance,phone,items,zone_label,created_at FROM orders'+(where.length?' WHERE '+where.join(' AND '):'')).all(...params) as unknown as OrderRow[];
+}
+function courierGroup(status:string|null){
+ if(status==='delivered')return 'Delivered';
+ if(status==='cancelled'||status==='partial_delivered')return 'Returned / cancelled';
+ if(!status)return 'In review';
+ return 'On the way';
+}
+export function analytics(range:AnalyticsRange):Analytics{
+ const now=new Date();
+ const start=range===0?null:dhakaDayStart(range-1,now);
+ const startStamp=start?stamp(start):null;
+ const orders=ordersBetween(startStamp,null);
+ const delivered=orders.filter(o=>o.status==='Delivered');
+ const revenue=delivered.reduce((s,o)=>s+o.total,0);
+ const courierRows=db().prepare("SELECT c.state,c.delivery_status,o.status,o.total,o.advance,o.created_at FROM courier c JOIN orders o ON o.id=c.order_id").all() as unknown as {state:string;delivery_status:string|null;status:string;total:number;advance:number;created_at:string}[];
+ const inWindow=(created:string)=>!startStamp||created>=startStamp;
+ const returned=courierRows.filter(c=>inWindow(c.created_at)&&(c.delivery_status==='cancelled'||c.delivery_status==='partial_delivered'||(c.state==='booked'&&c.status==='Cancelled'))).length;
+ const codPending=courierRows.filter(c=>c.state==='booked'&&!['Delivered','Cancelled'].includes(c.status)).reduce((s,c)=>s+(c.total-c.advance),0);
+ const firstSeen=new Map<string,string>();
+ for(const row of db().prepare('SELECT phone,MIN(created_at) AS first_at FROM orders GROUP BY phone').all() as unknown as {phone:string;first_at:string}[])firstSeen.set(row.phone,row.first_at);
+ const windowPhones=new Set(orders.map(o=>o.phone));
+ const newCustomers=[...windowPhones].filter(phone=>inWindow(firstSeen.get(phone)||'')).length;
+ const productMap=new Map<string,{quantity:number;revenue:number}>(),sizeMap=new Map<string,number>();
+ let unitsSold=0;
+ for(const order of orders){
+  if(order.status==='Cancelled')continue;
+  for(const item of JSON.parse(order.items) as {name:string;size:string;quantity:number;price:number}[]){
+   const entry=productMap.get(item.name)||{quantity:0,revenue:0};entry.quantity+=item.quantity;entry.revenue+=item.price*item.quantity;productMap.set(item.name,entry);
+   sizeMap.set(item.size,(sizeMap.get(item.size)||0)+item.quantity);unitsSold+=item.quantity;
+  }
+ }
+ const daily:DayPoint[]=[];
+ if(range===1){
+  const today=dhakaDayStart(0,now);
+  for(let block=0;block<8;block++){
+   const from=new Date(today.getTime()+block*3*3600000),to=new Date(from.getTime()+3*3600000);
+   const inBlock=orders.filter(o=>o.created_at>=stamp(from)&&o.created_at<stamp(to));
+   daily.push({label:String(block*3).padStart(2,'0')+':00',orders:inBlock.length,revenue:inBlock.filter(o=>o.status==='Delivered').reduce((s,o)=>s+o.total,0)});
+  }
+ }else{
+  const days=range===0?30:range;
+  for(let offset=days-1;offset>=0;offset--){
+   const from=dhakaDayStart(offset,now),to=dhakaDayStart(offset-1,now);
+   const inDay=orders.filter(o=>o.created_at>=stamp(from)&&o.created_at<stamp(to));
+   daily.push({label:dhakaLabel(from),orders:inDay.length,revenue:inDay.filter(o=>o.status==='Delivered').reduce((s,o)=>s+o.total,0)});
+  }
+ }
+ const zoneMap=new Map<string,{orders:number;revenue:number}>();
+ for(const order of orders){const entry=zoneMap.get(order.zone_label||'Unknown')||{orders:0,revenue:0};entry.orders++;if(order.status==='Delivered')entry.revenue+=order.total;zoneMap.set(order.zone_label||'Unknown',entry);}
+ const courierMap=new Map<string,number>();
+ for(const row of courierRows.filter(c=>c.state==='booked'))courierMap.set(courierGroup(row.delivery_status),(courierMap.get(courierGroup(row.delivery_status))||0)+1);
+ let previous:Analytics['previous']=null;
+ if(range>0&&start){
+  const prevOrders=ordersBetween(stamp(new Date(start.getTime()-range*86400000)),startStamp);
+  previous={orders:prevOrders.length,revenue:prevOrders.filter(o=>o.status==='Delivered').reduce((s,o)=>s+o.total,0)};
+ }
+ return {
+  range,
+  totals:{
+   orders:orders.length,
+   delivered:delivered.length,
+   cancelled:orders.filter(o=>o.status==='Cancelled').length,
+   pending:orders.filter(o=>o.status==='Pending').length,
+   revenue,
+   aov:delivered.length?Math.round(revenue/delivered.length):0,
+   returnRate:delivered.length+returned?Math.round(returned/(delivered.length+returned)*1000)/10:0,
+   codPending,
+   codCollected:revenue,
+   newCustomers,
+   repeatCustomers:windowPhones.size-newCustomers,
+   unitsSold
+  },
+  previous,
+  daily,
+  funnel:['Pending','Confirmed','Shipped','Delivered','Cancelled'].map(status=>({status,count:orders.filter(o=>o.status===status).length})),
+  topProducts:[...productMap.entries()].map(([name,v])=>({name,...v})).sort((a,b)=>b.revenue-a.revenue).slice(0,5),
+  topSizes:[...sizeMap.entries()].map(([size,quantity])=>({size,quantity})).sort((a,b)=>b.quantity-a.quantity).slice(0,5),
+  courier:['Delivered','On the way','In review','Returned / cancelled'].map(group=>({group,count:courierMap.get(group)||0})),
+  zones:[...zoneMap.entries()].map(([zone,v])=>({zone,...v})).sort((a,b)=>b.orders-a.orders).slice(0,5)
+ };
+}
