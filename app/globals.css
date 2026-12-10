@@ -193,3 +193,4 @@ body:has(.studio-root)>.announcement,body:has(.studio-root) .header,body:has(.st
 .star-picker button{background:none;border:none;cursor:pointer;color:#c8a24a;padding:2px}
 .review-state{color:#3d7a4a;font-weight:600}
 .review-empty{color:#6b6259}
+.detail-sku{color:#9a8f82;font-size:.8rem;margin-top:2px}
