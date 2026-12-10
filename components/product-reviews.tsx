@@ -1,0 +1,21 @@
+'use client';
+import {useState,FormEvent} from 'react';
+import {Star,BadgeCheck,ThumbsUp} from 'lucide-react';
+import {Stars} from './stars';
+type Review={id:string;name:string;rating:number;body:string;verified:number;helpful:number;created_at:string};
+type Summary={average:number;count:number;distribution:number[]};
+export function ProductReviews({productId,reviews:initial,summary}:{productId:string;reviews:Review[];summary:Summary}){
+ const [reviews,setReviews]=useState(initial),[name,setName]=useState(''),[phone,setPhone]=useState(''),[rating,setRating]=useState(5),[body,setBody]=useState(''),[state,setState]=useState(''),[busy,setBusy]=useState(false);
+ const [voted,setVoted]=useState<Record<string,boolean>>(()=>{try{return JSON.parse(localStorage.getItem('evelin-helpful')||'{}');}catch{return {};}});
+ async function submit(e:FormEvent){e.preventDefault();setBusy(true);setState('');try{const r=await fetch('/api/reviews',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({productId,name,phone,rating,body})});const result=await r.json();if(!r.ok)throw new Error(result.error||'Unable to submit the review.');setState(result.status==='approved'?'Thank you! Your review is now live.':'Thank you! Your review will appear after a quick check.');setBody('');if(result.status==='approved')setReviews(old=>[{id:'new-'+Date.now(),name,rating,body,verified:result.verified?1:0,helpful:0,created_at:new Date().toISOString().slice(0,19).replace('T',' ')},...old.filter(r=>r.name!==name)]);}catch(err){setState(err instanceof Error?err.message:'Unable to submit the review.');}finally{setBusy(false);}}
+ async function helpful(id:string){if(voted[id])return;const next={...voted,[id]:true};setVoted(next);try{localStorage.setItem('evelin-helpful',JSON.stringify(next));}catch{}setReviews(old=>old.map(r=>r.id===id?{...r,helpful:r.helpful+1}:r));try{await fetch('/api/reviews/helpful',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id})});}catch{}}
+ return <section className="product-reviews" id="reviews"><span className="eyebrow">CUSTOMER REVIEWS</span><h2>What buyers say</h2>
+ {summary.count>0?<div className="review-summary"><div className="review-average"><strong>{summary.average}</strong><Stars value={summary.average} size={20}/><span>{summary.count} review{summary.count===1?'':'s'}</span></div><div className="review-bars">{summary.distribution.map((n,i)=><div className="review-bar" key={i}><span>{5-i}★</span><div className="review-bar-track"><div style={{width:(summary.count?n/summary.count*100:0)+'%'}}/></div><span>{n}</span></div>)}</div></div>:<p className="review-empty">No reviews yet — be the first to share your experience.</p>}
+ <div className="review-list">{reviews.map(r=><article className="review-item" key={r.id}><div className="review-head"><Stars value={r.rating}/><strong>{r.name}</strong>{r.verified===1&&<span className="verified-badge"><BadgeCheck size={14}/> Verified buyer</span>}<time>{r.created_at.slice(0,10)}</time></div><p>{r.body}</p><button className="helpful-button" onClick={()=>helpful(r.id)} disabled={!!voted[r.id]}><ThumbsUp size={14}/> Helpful ({r.helpful})</button></article>)}</div>
+ <form className="review-form" onSubmit={submit}><h3>Write a review</h3>
+ <div className="star-picker" role="radiogroup" aria-label="Your rating">{[1,2,3,4,5].map(n=><button type="button" key={n} role="radio" aria-checked={rating===n} aria-label={n+' stars'} onClick={()=>setRating(n)}><Star size={26} fill={n<=rating?'currentColor':'none'} strokeWidth={1.4}/></button>)}</div>
+ <div className="form-two"><label>Your name<input value={name} onChange={e=>setName(e.target.value)} required placeholder="Full name"/></label><label>Mobile number<input value={phone} onChange={e=>setPhone(e.target.value)} required placeholder="01XXXXXXXXX"/><small>Used only to verify your purchase. Never shown publicly.</small></label></div>
+ <label>Your review<textarea rows={3} value={body} onChange={e=>setBody(e.target.value)} required placeholder="How was the fabric, fit and delivery?"/></label>
+ {state&&<p className="review-state">{state}</p>}
+ <button className="primary-button" disabled={busy}>{busy?'Submitting…':'Submit review'}</button></form></section>;
+}

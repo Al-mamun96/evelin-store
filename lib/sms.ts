@@ -11,7 +11,7 @@ const DEFAULT_TEMPLATES:Record<Exclude<SmsEvent,'manual'>,string>={
  placed:'আসসালামু আলাইকুম {name}, {store}-এ আপনার order {orderId} পেয়েছি। মোট ৳{total} (COD)। শীঘ্রই call করে confirm করা হবে।',
  confirmed:'{name}, আপনার order {orderId} confirm হয়েছে। COD ৳{due}। ডেলিভারির আগে call করা হবে। — {store}',
  shipped:'আপনার order {orderId} পাঠানো হয়েছে। Tracking: {tracking}। COD ৳{due} প্রস্তুত রাখুন। — {store}',
- delivered:'ধন্যবাদ {name}! আপনার order {orderId} delivered হয়েছে। কোনো সমস্যা থাকলে জানাবেন। — {store}',
+ delivered:'ধন্যবাদ {name}! আপনার order {orderId} delivered হয়েছে। কোনো সমস্যা থাকলে জানাবেন। পণ্যটি কেমন লাগলো, রিভিউ দিন: {reviewLink} — {store}',
  cancelled:'আপনার order {orderId} বাতিল করা হয়েছে। প্রশ্ন থাকলে call করুন। — {store}',
  refund:'{name}, আপনার order {orderId}-এর refund ৳{refund} পাঠানো হয়েছে ({method})। — {store}'
 };
@@ -51,7 +51,9 @@ export function smsParts(message:string){
 }
 export function renderTemplate(template:string,order:Order,extra:{refund?:number;method?:string}={}){
  const store=getSettings().storeName||'Evelin';
- return template.replaceAll('{name}',order.customer.split(' ')[0]||order.customer).replaceAll('{orderId}',order.id).replaceAll('{total}',String(order.total)).replaceAll('{due}',String(order.total-order.advance)).replaceAll('{tracking}',order.courier?.tracking_code||order.courier?.consignment_id||'').replaceAll('{refund}',String(extra.refund||0)).replaceAll('{method}',extra.method||'').replaceAll('{store}',store);
+ const site=(process.env.NEXT_PUBLIC_SITE_URL||'').replace(/\/$/,'');
+ const reviewLink=site&&order.items[0]?site+'/products/'+order.items[0].id+'#reviews':'';
+ return template.replaceAll('{name}',order.customer.split(' ')[0]||order.customer).replaceAll('{orderId}',order.id).replaceAll('{total}',String(order.total)).replaceAll('{due}',String(order.total-order.advance)).replaceAll('{tracking}',order.courier?.tracking_code||order.courier?.consignment_id||'').replaceAll('{refund}',String(extra.refund||0)).replaceAll('{method}',extra.method||'').replaceAll('{reviewLink}',reviewLink).replaceAll('{store}',store);
 }
 async function providerSend(phone:string,message:string){
  const s=stored(),key=apiKey();
