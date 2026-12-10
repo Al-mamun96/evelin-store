@@ -4,6 +4,7 @@ import {db,transaction,audit,changeStock} from './db.ts';
 import {getProduct} from './products.ts';
 import {effectivePrice} from './catalog.ts';
 import {calculatePromos,recordCouponUse,type PromoBreakdown} from './promotions.ts';
+import {markRecoveredForOrder} from './checkouts.ts';
 export type OrderPromo={bundle:number;couponCode:string;coupon:number;freeDelivery:boolean};
 import {deliveryFor} from './store-settings.ts';
 export type OrderItem={id:string;size:string;quantity:number;name:string;price:number;color:string;cost?:number};
@@ -12,7 +13,7 @@ export type Courier={order_id:string;state:string;consignment_id:string|null;tra
 export const orderSchema=z.object({
  requestKey:z.string().uuid(),customer:z.string().trim().min(2).max(100),phone:z.string().trim().regex(/^(?:\+?88)?01[3-9]\d{8}$/,'Enter a valid Bangladesh mobile number'),address:z.string().trim().min(10).max(500),zone:z.string().min(1).max(30),note:z.string().trim().max(500).default(''),items:z.array(z.object({id:z.string(),size:z.string(),quantity:z.number().int().min(1).max(100)})).min(1).max(50)
 });
-const adminSchema=orderSchema.extend({version:z.number().int().optional(),discount:z.number().int().min(0).max(10000000).default(0),advance:z.number().int().min(0).max(10000000).default(0),delivery:z.number().int().min(0).max(10000).optional(),couponCode:z.string().trim().max(40).optional(),skipPromos:z.boolean().optional()});
+const adminSchema=orderSchema.extend({version:z.number().int().optional(),discount:z.number().int().min(0).max(10000000).default(0),advance:z.number().int().min(0).max(10000000).default(0),delivery:z.number().int().min(0).max(10000).optional(),couponCode:z.string().trim().max(40).optional(),skipPromos:z.boolean().optional(),leadKey:z.string().uuid().optional()});
 export function getOrder(id:string):Order|undefined{const row=db().prepare('SELECT * FROM orders WHERE id=?').get(id);if(!row)return;const courier=db().prepare('SELECT * FROM courier WHERE order_id=?').get(id);const items=(JSON.parse(String(row.items)) as OrderItem[]).map(item=>({...item,cost:item.cost??0}));let promo:OrderPromo={bundle:0,couponCode:'',coupon:0,freeDelivery:false};try{if(row.promo)promo={...promo,...JSON.parse(String(row.promo))};}catch{}return {...row,items,promo,courier:courier?{...courier}:undefined,returns:attachedReturns(id),exchanges:attachedExchanges(id)} as unknown as Order;}
 function attachedReturns(id:string){db().exec("CREATE TABLE IF NOT EXISTS returns(id TEXT PRIMARY KEY,order_id TEXT NOT NULL,items TEXT NOT NULL,reason TEXT NOT NULL,condition TEXT NOT NULL DEFAULT 'resellable',refund_goods INTEGER NOT NULL DEFAULT 0,refund_delivery INTEGER NOT NULL DEFAULT 0,refund_total INTEGER NOT NULL DEFAULT 0,refund_method TEXT NOT NULL DEFAULT '',refund_ref TEXT NOT NULL DEFAULT '',refund_status TEXT NOT NULL DEFAULT 'pending',created_at TEXT NOT NULL DEFAULT(datetime('now')))");return (db().prepare('SELECT * FROM returns WHERE order_id=? ORDER BY created_at DESC').all(id) as unknown as Record<string,unknown>[]).map(r=>({...r,items:JSON.parse(String(r.items))}));}
 function attachedExchanges(id:string){db().exec("CREATE TABLE IF NOT EXISTS exchanges(id TEXT PRIMARY KEY,order_id TEXT NOT NULL,replacement_order_id TEXT NOT NULL DEFAULT '',item_id TEXT NOT NULL,from_size TEXT NOT NULL,to_size TEXT NOT NULL,quantity INTEGER NOT NULL,fee INTEGER NOT NULL DEFAULT 0,reason TEXT NOT NULL DEFAULT 'Wrong size',status TEXT NOT NULL DEFAULT 'requested',old_condition TEXT NOT NULL DEFAULT '',created_at TEXT NOT NULL DEFAULT(datetime('now')))");return db().prepare('SELECT * FROM exchanges WHERE order_id=? ORDER BY created_at DESC').all(id);}
@@ -73,6 +74,7 @@ export function createOrder(raw:unknown,admin=false){
   const promoRecord:OrderPromo={bundle:promo.bundleDiscount,couponCode:promo.couponCode,coupon:promo.couponDiscount,freeDelivery:promo.freeDelivery};
   db().prepare('INSERT INTO orders (id,request_key,customer,phone,address,zone,zone_label,note,items,subtotal,delivery,discount,advance,total,source,promo) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(id,input.requestKey,input.customer,input.phone.replace(/^\+?88/,''),input.address,input.zone,zone.name,input.note,JSON.stringify(items),subtotal,delivery,discount,advance,total,admin?'Admin':'Website',JSON.stringify(promoRecord));
   if(promo.couponCode)recordCouponUse(promo.couponCode,id,input.phone,promo.couponDiscount);
+  try{markRecoveredForOrder(id,input.phone,input.leadKey);}catch{}
   audit('Order created',id,admin?'Manual order':'Website order');return {id,total};
  });
 }
