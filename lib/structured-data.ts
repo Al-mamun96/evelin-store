@@ -20,6 +20,7 @@ export function productSchema(origin:string,p:Product,stock:{size:string;stock:n
  return {'@context':'https://schema.org','@type':'Product','@id':url+'#product',url,productID:p.id,name:p.name,description:p.description,
  category:p.category,color:p.color,size:p.sizes,...(p.fabric?{material:p.fabric}:{}),
  image:[...new Set([p.image,...(p.gallery||[])])].map(image=>new URL(image,origin).href),
+ ...(p.rating&&p.rating.count>0?{aggregateRating:{'@type':'AggregateRating',ratingValue:p.rating.average,reviewCount:p.rating.count,bestRating:5,worstRating:1}}:{}),
  ...(s.storeLive?{offers:{'@type':'Offer',url,priceCurrency:'BDT',price:p.price,
  seller:{'@type':'Organization','@id':origin+'/#organization',name:s.storeName},
  availability:'https://schema.org/'+(hasAvailableSize(p.sizes,stock)?'InStock':'OutOfStock')}}:{})};

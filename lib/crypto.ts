@@ -1,0 +1,5 @@
+import {createCipheriv,createDecipheriv,createHash,randomBytes} from 'node:crypto';
+function encryptionKey(){const secret=process.env.SETTINGS_ENCRYPTION_KEY||process.env.SESSION_SECRET;if(!secret||secret.length<32)throw new Error('The server encryption key has not been configured.');return createHash('sha256').update(secret).digest();}
+export function encryptSecret(value:string){const iv=randomBytes(12),cipher=createCipheriv('aes-256-gcm',encryptionKey(),iv);const data=Buffer.concat([cipher.update(value,'utf8'),cipher.final()]);return [iv,cipher.getAuthTag(),data].map(b=>b.toString('base64')).join('.');}
+export function decryptSecret(value:string){const [iv,tag,data]=value.split('.').map(v=>Buffer.from(v,'base64'));const cipher=createDecipheriv('aes-256-gcm',encryptionKey(),iv);cipher.setAuthTag(tag);return Buffer.concat([cipher.update(data),cipher.final()]).toString();}
+export function hashForMeta(value:string){return createHash('sha256').update(value.trim().toLowerCase()).digest('hex');}

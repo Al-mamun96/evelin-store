@@ -1,4 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { products, categories } from './catalog.ts';
@@ -19,7 +20,7 @@ export function db() {
     CREATE TABLE IF NOT EXISTS courier (order_id TEXT PRIMARY KEY, state TEXT NOT NULL, consignment_id TEXT, tracking_code TEXT, delivery_status TEXT, message TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT (datetime('now')));`);
   instance.exec('CREATE TABLE IF NOT EXISTS categories (id TEXT PRIMARY KEY, name TEXT NOT NULL, sort INTEGER NOT NULL DEFAULT 0, version INTEGER NOT NULL DEFAULT 1);');
   const columns = instance.prepare('PRAGMA table_info(orders)').all().map(row=>row.name);
-  for (const [name,definition] of [['version','INTEGER NOT NULL DEFAULT 1'],['discount','INTEGER NOT NULL DEFAULT 0'],['advance','INTEGER NOT NULL DEFAULT 0'],['zone_label',"TEXT NOT NULL DEFAULT ''"],['source',"TEXT NOT NULL DEFAULT 'Website'"]]) {
+  for (const [name,definition] of [['version','INTEGER NOT NULL DEFAULT 1'],['discount','INTEGER NOT NULL DEFAULT 0'],['advance','INTEGER NOT NULL DEFAULT 0'],['zone_label',"TEXT NOT NULL DEFAULT ''"],['source',"TEXT NOT NULL DEFAULT 'Website'"],['promo',"TEXT NOT NULL DEFAULT ''"],['utm',"TEXT NOT NULL DEFAULT ''"]]) {
     if(!columns.includes(name)) instance.exec(`ALTER TABLE orders ADD COLUMN ${name} ${definition}`);
   }
   instance.exec('BEGIN IMMEDIATE');
@@ -70,8 +71,11 @@ export function rateLimit(key: string, max: number, seconds: number) {
   const row = db().prepare('INSERT INTO limits VALUES (?,1,?) ON CONFLICT(key) DO UPDATE SET count=count+1 RETURNING count').get(key,now+seconds) as {count:number};
   return row.count <= max;
 }
-export function transaction<T>(work:()=>T):T {const conn=db();conn.exec('BEGIN IMMEDIATE');try{const result=work();conn.exec('COMMIT');return result;}catch(error){conn.exec('ROLLBACK');throw error;}}
-export function audit(action:string,target:string,detail=''){db().prepare('INSERT INTO activity(action,target,detail) VALUES (?,?,?)').run(action,target,detail);}
+let transactionDepth=0;
+export function transaction<T>(work:()=>T):T {const conn=db();if(transactionDepth>0)return work();conn.exec('BEGIN IMMEDIATE');transactionDepth++;try{const result=work();transactionDepth--;conn.exec('COMMIT');return result;}catch(error){transactionDepth--;conn.exec('ROLLBACK');throw error;}}
+const auditActor=new AsyncLocalStorage<string>();
+export function setAuditActor(name:string){auditActor.enterWith(name);}
+export function audit(action:string,target:string,detail=''){const actor=auditActor.getStore();db().prepare('INSERT INTO activity(action,target,detail) VALUES (?,?,?)').run(action,target,actor?'['+actor+'] '+detail:detail);}
 export function changeStock(id:string,size:string,delta:number,reason:string){
   const row=db().prepare('UPDATE inventory SET stock=stock+? WHERE product_id=? AND size=? AND stock+?>=0 RETURNING stock').get(delta,id,size,delta);
   if(!row)throw new Error(`Not enough stock for ${id}, size ${size}. Refresh stock and try again.`);
