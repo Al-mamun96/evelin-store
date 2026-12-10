@@ -6,17 +6,19 @@ import {effectivePrice} from './catalog.ts';
 import {calculatePromos,recordCouponUse,type PromoBreakdown} from './promotions.ts';
 import {markRecoveredForOrder} from './checkouts.ts';
 import {firePurchaseForOrder} from './marketing.ts';
+import {fireOrderSms} from './sms.ts';
 export type OrderPromo={bundle:number;couponCode:string;coupon:number;freeDelivery:boolean};
 export type OrderUtm={source:string;medium:string;campaign:string;content:string;term:string;fbclid:string;fbp:string;fbc:string;ip:string;userAgent:string;landingPage:string};
 import {deliveryFor} from './store-settings.ts';
 export type OrderItem={id:string;size:string;quantity:number;name:string;price:number;color:string;cost?:number};
-export type Order={id:string;request_key:string;customer:string;phone:string;address:string;zone:string;zone_label:string;note:string;items:OrderItem[];subtotal:number;delivery:number;discount:number;advance:number;total:number;status:string;created_at:string;version:number;source:string;courier?:Courier;promo?:OrderPromo;utm?:OrderUtm;returns?:import('./returns.ts').ReturnRecord[];exchanges?:import('./returns.ts').ExchangeRecord[]};
+export type Order={id:string;request_key:string;customer:string;phone:string;address:string;zone:string;zone_label:string;note:string;items:OrderItem[];subtotal:number;delivery:number;discount:number;advance:number;total:number;status:string;created_at:string;version:number;source:string;courier?:Courier;promo?:OrderPromo;utm?:OrderUtm;sms?:import('./sms.ts').SmsRecord[];returns?:import('./returns.ts').ReturnRecord[];exchanges?:import('./returns.ts').ExchangeRecord[]};
 export type Courier={order_id:string;state:string;consignment_id:string|null;tracking_code:string|null;delivery_status:string|null;message:string;updated_at:string};
 export const orderSchema=z.object({
  requestKey:z.string().uuid(),customer:z.string().trim().min(2).max(100),phone:z.string().trim().regex(/^(?:\+?88)?01[3-9]\d{8}$/,'Enter a valid Bangladesh mobile number'),address:z.string().trim().min(10).max(500),zone:z.string().min(1).max(30),note:z.string().trim().max(500).default(''),items:z.array(z.object({id:z.string(),size:z.string(),quantity:z.number().int().min(1).max(100)})).min(1).max(50)
 });
 const adminSchema=orderSchema.extend({version:z.number().int().optional(),discount:z.number().int().min(0).max(10000000).default(0),advance:z.number().int().min(0).max(10000000).default(0),delivery:z.number().int().min(0).max(10000).optional(),couponCode:z.string().trim().max(40).optional(),skipPromos:z.boolean().optional(),leadKey:z.string().uuid().optional(),utm:z.object({source:z.string().trim().max(80).default(''),medium:z.string().trim().max(80).default(''),campaign:z.string().trim().max(120).default(''),content:z.string().trim().max(120).default(''),term:z.string().trim().max(120).default(''),fbclid:z.string().trim().max(300).default(''),fbp:z.string().trim().max(200).default(''),fbc:z.string().trim().max(300).default(''),landingPage:z.string().trim().max(300).default('')}).optional()});
-export function getOrder(id:string):Order|undefined{const row=db().prepare('SELECT * FROM orders WHERE id=?').get(id);if(!row)return;const courier=db().prepare('SELECT * FROM courier WHERE order_id=?').get(id);const items=(JSON.parse(String(row.items)) as OrderItem[]).map(item=>({...item,cost:item.cost??0}));let promo:OrderPromo={bundle:0,couponCode:'',coupon:0,freeDelivery:false};try{if(row.promo)promo={...promo,...JSON.parse(String(row.promo))};}catch{}let utm:OrderUtm={source:'',medium:'',campaign:'',content:'',term:'',fbclid:'',fbp:'',fbc:'',ip:'',userAgent:'',landingPage:''};try{if(row.utm)utm={...utm,...JSON.parse(String(row.utm))};}catch{}return {...row,items,promo,utm,courier:courier?{...courier}:undefined,returns:attachedReturns(id),exchanges:attachedExchanges(id)} as unknown as Order;}
+export function getOrder(id:string):Order|undefined{const row=db().prepare('SELECT * FROM orders WHERE id=?').get(id);if(!row)return;const courier=db().prepare('SELECT * FROM courier WHERE order_id=?').get(id);const items=(JSON.parse(String(row.items)) as OrderItem[]).map(item=>({...item,cost:item.cost??0}));let promo:OrderPromo={bundle:0,couponCode:'',coupon:0,freeDelivery:false};try{if(row.promo)promo={...promo,...JSON.parse(String(row.promo))};}catch{}let utm:OrderUtm={source:'',medium:'',campaign:'',content:'',term:'',fbclid:'',fbp:'',fbc:'',ip:'',userAgent:'',landingPage:''};try{if(row.utm)utm={...utm,...JSON.parse(String(row.utm))};}catch{}return {...row,items,promo,utm,sms:attachedSms(id),courier:courier?{...courier}:undefined,returns:attachedReturns(id),exchanges:attachedExchanges(id)} as unknown as Order;}
+function attachedSms(id:string){db().exec("CREATE TABLE IF NOT EXISTS sms_log(id TEXT PRIMARY KEY,order_id TEXT NOT NULL DEFAULT '',phone TEXT NOT NULL,event TEXT NOT NULL,message TEXT NOT NULL,status TEXT NOT NULL,response TEXT NOT NULL DEFAULT '',created_at TEXT NOT NULL DEFAULT(datetime('now')))");return db().prepare('SELECT * FROM sms_log WHERE order_id=? ORDER BY created_at DESC LIMIT 20').all(id);}
 function attachedReturns(id:string){db().exec("CREATE TABLE IF NOT EXISTS returns(id TEXT PRIMARY KEY,order_id TEXT NOT NULL,items TEXT NOT NULL,reason TEXT NOT NULL,condition TEXT NOT NULL DEFAULT 'resellable',refund_goods INTEGER NOT NULL DEFAULT 0,refund_delivery INTEGER NOT NULL DEFAULT 0,refund_total INTEGER NOT NULL DEFAULT 0,refund_method TEXT NOT NULL DEFAULT '',refund_ref TEXT NOT NULL DEFAULT '',refund_status TEXT NOT NULL DEFAULT 'pending',created_at TEXT NOT NULL DEFAULT(datetime('now')))");return (db().prepare('SELECT * FROM returns WHERE order_id=? ORDER BY created_at DESC').all(id) as unknown as Record<string,unknown>[]).map(r=>({...r,items:JSON.parse(String(r.items))}));}
 function attachedExchanges(id:string){db().exec("CREATE TABLE IF NOT EXISTS exchanges(id TEXT PRIMARY KEY,order_id TEXT NOT NULL,replacement_order_id TEXT NOT NULL DEFAULT '',item_id TEXT NOT NULL,from_size TEXT NOT NULL,to_size TEXT NOT NULL,quantity INTEGER NOT NULL,fee INTEGER NOT NULL DEFAULT 0,reason TEXT NOT NULL DEFAULT 'Wrong size',status TEXT NOT NULL DEFAULT 'requested',old_condition TEXT NOT NULL DEFAULT '',created_at TEXT NOT NULL DEFAULT(datetime('now')))");return db().prepare('SELECT * FROM exchanges WHERE order_id=? ORDER BY created_at DESC').all(id);}
 export type OrderFilters={from?:string;to?:string;courier?:string};
@@ -80,7 +82,7 @@ export function createOrder(raw:unknown,admin=false,context:{ip?:string;userAgen
   try{markRecoveredForOrder(id,input.phone,input.leadKey);}catch{}
   audit('Order created',id,admin?'Manual order':'Website order');return {id,total};
  });
- if(!admin){const placed=getOrder(result.id);if(placed)void firePurchaseForOrder(placed,{ip:context.ip,userAgent:context.userAgent,fbp:placed.utm?.fbp,fbc:placed.utm?.fbc,eventSourceUrl:context.eventSourceUrl});}
+ if(!admin){const placed=getOrder(result.id);if(placed){void firePurchaseForOrder(placed,{ip:context.ip,userAgent:context.userAgent,fbp:placed.utm?.fbp,fbc:placed.utm?.fbc,eventSourceUrl:context.eventSourceUrl});fireOrderSms(placed,'placed');}}
  return result;
 }
 export function editOrder(id:string,raw:unknown){const input=adminSchema.parse(raw);return transaction(()=>{
@@ -98,7 +100,7 @@ export function editOrder(id:string,raw:unknown){const input=adminSchema.parse(r
  db().prepare('UPDATE orders SET customer=?,phone=?,address=?,zone=?,zone_label=?,note=?,items=?,subtotal=?,delivery=?,discount=?,advance=?,total=?,promo=?,version=version+1 WHERE id=?').run(input.customer,input.phone.replace(/^\+?88/,''),input.address,input.zone,zone.name,input.note,JSON.stringify(items),subtotal,delivery,discount,input.advance,total,JSON.stringify(promoRecord),id);
  audit('Order edited',id,'Customer, items or delivery updated');return getOrder(id)!;
 });}
-export function setOrderStatus(id:string,status:string,version?:number,receivedReturn=false){return transaction(()=>{
+export function setOrderStatus(id:string,status:string,version?:number,receivedReturn=false){const result=transaction(()=>{
  const order=getOrder(id);if(!order)throw new Error('Order not found.');
  if(version!==undefined&&order.version!==version)throw new Error('Order changed. Refresh before updating.');
  if(status===order.status)return;
@@ -109,4 +111,8 @@ export function setOrderStatus(id:string,status:string,version?:number,receivedR
  if(status==='Cancelled')for(const item of order.items)changeStock(item.id,item.size,item.quantity,'Order cancelled '+id);
  db().prepare('UPDATE orders SET status=?,version=version+1 WHERE id=?').run(status,id);audit('Order status',id,order.status+' → '+status);
  if(status==='Delivered'){const delivered=getOrder(id);if(delivered)void firePurchaseForOrder(delivered,{ip:delivered.utm?.ip,userAgent:delivered.utm?.userAgent,fbp:delivered.utm?.fbp,fbc:delivered.utm?.fbc},'delivered');}
-});}
+});
+ const smsEvent=status==='Confirmed'?'confirmed':status==='Shipped'?'shipped':status==='Delivered'?'delivered':status==='Cancelled'?'cancelled':undefined;
+ if(smsEvent){const updated=getOrder(id);if(updated)fireOrderSms(updated,smsEvent);}
+ return result;
+}
