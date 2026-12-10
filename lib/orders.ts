@@ -10,7 +10,7 @@ import {fireOrderSms} from './sms.ts';
 export type OrderPromo={bundle:number;couponCode:string;coupon:number;freeDelivery:boolean};
 export type OrderUtm={source:string;medium:string;campaign:string;content:string;term:string;fbclid:string;fbp:string;fbc:string;ip:string;userAgent:string;landingPage:string};
 import {deliveryFor} from './store-settings.ts';
-export type OrderItem={id:string;size:string;quantity:number;name:string;price:number;color:string;cost?:number};
+export type OrderItem={id:string;size:string;quantity:number;name:string;price:number;color:string;cost?:number;sku?:string};
 export type Order={id:string;request_key:string;customer:string;phone:string;address:string;zone:string;zone_label:string;note:string;items:OrderItem[];subtotal:number;delivery:number;discount:number;advance:number;total:number;status:string;created_at:string;version:number;source:string;courier?:Courier;promo?:OrderPromo;utm?:OrderUtm;sms?:import('./sms.ts').SmsRecord[];returns?:import('./returns.ts').ReturnRecord[];exchanges?:import('./returns.ts').ExchangeRecord[]};
 export type Courier={order_id:string;state:string;consignment_id:string|null;tracking_code:string|null;delivery_status:string|null;message:string;updated_at:string};
 export const orderSchema=z.object({
@@ -59,7 +59,7 @@ function reserve(items:z.infer<typeof orderSchema>['items'],reason:string,old:Or
   if(!product||(!previous&&(product.deleted||!product.active||!product.sizes.includes(item.size))))throw new Error('A selected product or size is no longer available.');
   if(previous&&(product.deleted||!product.active||!product.sizes.includes(item.size))&&item.quantity>previous.quantity)throw new Error('Cannot increase a retired product. Choose an available product.');
   changeStock(item.id,item.size,-item.quantity,reason);
-  return {...item,name:previous?.name||product.name,price:previous?.price??effectivePrice(product),color:previous?.color||product.color,cost:previous?.cost??product.costPrice??0};
+  return {...item,name:previous?.name||product.name,price:previous?.price??effectivePrice(product),color:previous?.color||product.color,cost:previous?.cost??product.costPrice??0,sku:previous?.sku||product.sku||''};
  });
 }
 export function createOrder(raw:unknown,admin=false,context:{ip?:string;userAgent?:string;eventSourceUrl?:string}={}){
