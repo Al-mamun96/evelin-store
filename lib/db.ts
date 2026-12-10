@@ -1,4 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { products, categories } from './catalog.ts';
@@ -72,7 +73,9 @@ export function rateLimit(key: string, max: number, seconds: number) {
 }
 let transactionDepth=0;
 export function transaction<T>(work:()=>T):T {const conn=db();if(transactionDepth>0)return work();conn.exec('BEGIN IMMEDIATE');transactionDepth++;try{const result=work();transactionDepth--;conn.exec('COMMIT');return result;}catch(error){transactionDepth--;conn.exec('ROLLBACK');throw error;}}
-export function audit(action:string,target:string,detail=''){db().prepare('INSERT INTO activity(action,target,detail) VALUES (?,?,?)').run(action,target,detail);}
+const auditActor=new AsyncLocalStorage<string>();
+export function setAuditActor(name:string){auditActor.enterWith(name);}
+export function audit(action:string,target:string,detail=''){const actor=auditActor.getStore();db().prepare('INSERT INTO activity(action,target,detail) VALUES (?,?,?)').run(action,target,actor?'['+actor+'] '+detail:detail);}
 export function changeStock(id:string,size:string,delta:number,reason:string){
   const row=db().prepare('UPDATE inventory SET stock=stock+? WHERE product_id=? AND size=? AND stock+?>=0 RETURNING stock').get(delta,id,size,delta);
   if(!row)throw new Error(`Not enough stock for ${id}, size ${size}. Refresh stock and try again.`);
