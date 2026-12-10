@@ -68,7 +68,7 @@ The integration follows the [official Steadfast package documentation](https://g
 - **Confirm order** optionally creates a booking when auto-book is enabled; otherwise use **Send to Steadfast**.
 - COD = products subtotal + delivery charge − discount − advance received. An advance entry records money already received; it does not process a payment.
 - Booking saves the consignment/tracking codes and locks local product/address edits. Courier bookings are external records; this app does not pretend that a local edit changes an existing parcel.
-- **Sync status** fetches delivery status. A delivered result updates the local order. There is no automatic background sync/webhook in this release.
+- **Sync status** fetches one parcel's delivery status. With **auto-sync** enabled in Courier settings, the server also syncs every booked parcel in the background at the chosen interval (default 30 minutes), and **Sync all now** runs the same sweep immediately. Delivered results update the local order automatically; the last run's summary is shown in Courier settings. Sync is polling-based — there is no webhook.
 - Timeout or ambiguous errors block automatic retry. Search the invoice in the merchant portal, then sync. Only use **No parcel exists — unlock** after verifying that no parcel exists; the server also enforces a one-minute wait.
 - Cancel a booked parcel through the merchant portal. Sync its cancelled status, then use **Receive return & restock** only after all goods are physically back. Partial delivery/partial returns require manual reconciliation; do not restock the full order for a partial return.
 
@@ -93,7 +93,7 @@ Restore first in staging: stop the app, preserve its current data, replace the d
 - All seeded products, prices, stock and generated fashion photos are illustrative. Replace them through admin with real product information and images; enter real size measurements and approved store policies.
 - No deployment to your VPS has been performed. Docker is not available in the build environment; the standalone Node production output was tested directly.
 - Steadfast works through the implemented API adapter, but real merchant credentials and a live parcel test are still required. No real courier request was made during validation.
-- COD only; no payment gateway, SMS/email notifications, customer accounts, staff roles, bulk import/export or automated courier sync.
+- COD only; no payment gateway, SMS/email notifications, staff roles, or bulk import/export. Courier status sync is polling-based (no webhook).
 - One owner password, with signed HttpOnly session cookies, origin checks, request validation and login throttling. Set additional trusted-proxy per-IP rate limits for launch. Do not trust client-supplied forwarded IP headers.
 - Uploaded files are immutable; deleting products does not delete their images. This protects restored products/history but means unused files can accumulate. There is no automated media cleanup.
 - Application updates, secret management, backups and server maintenance still require technical administration. Review dependency security updates before public launch.

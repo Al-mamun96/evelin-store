@@ -55,7 +55,7 @@ Pending order-এর stock আগেই reserve থাকে। Physical count �
 2. **Test connection** দিয়ে balance response যাচাই করুন। এটি কোনো parcel তৈরি করে না।
 3. Order **Confirm** করে **Send to Steadfast** দিন। Customer delivery details পাঠানো হবে; COD = total − advance।
 4. Confirmation-এর সঙ্গে booking চাইলে **Auto-book** চালু করুন। প্রথমে live test করে তারপর এই option চালু করুন।
-5. Consignment/tracking তথ্য order-এ থাকবে। **Sync status** দিয়ে update নিন। Delivered হলে local status-ও বদলাবে। Background automatic sync নেই।
+5. Consignment/tracking তথ্য order-এ থাকবে। Courier settings-এ **auto-sync** চালু থাকলে delivery status নিজে থেকেই নির্দিষ্ট সময় পরপর update হবে (default 30 মিনিট); **Sync all now** দিয়ে সঙ্গে সঙ্গে সব parcel update করা যায়, আর যেকোনো order-এ **Sync status** দিয়ে একক update-ও নেওয়া যায়। Delivered হলে local status-ও বদলাবে।
 
 Timeout/unknown error হলে আবার submit করবেন না। Steadfast portal-এ order invoice খুঁজুন, তারপর **Sync status** দিন। নিশ্চিতভাবে কোনো parcel না থাকলে এক মিনিট পরে **No parcel exists — unlock** ব্যবহার করা যাবে। ভুলভাবে unlock করলে duplicate parcel হওয়ার ঝুঁকি থাকে।
 

@@ -10,7 +10,7 @@ const {db,inventory}=await import('../lib/db.ts');
 const {saveProduct,archiveProduct,getProduct,getProducts,adjustStock}=await import('../lib/products.ts');
 const {getSettings,saveSettings,defaultSettings}=await import('../lib/store-settings.ts');
 const {createOrder,editOrder,getOrder,setOrderStatus}=await import('../lib/orders.ts');
-const {saveCourier,courierSettings,bookCourier,syncCourier}=await import('../lib/steadfast.ts');
+const {saveCourier,courierSettings,bookCourier,syncCourier,syncAllCourierOrders,startCourierAutoSync}=await import('../lib/steadfast.ts');
 const sample=()=>({name:'Test Panjabi',category:'Panjabi',price:2000,image:'/images/panjabi.webp',color:'White',hex:'#ffffff',description:'Testing a sample product',fabric:'Cotton',sizes:['M','L'],active:true,initialStock:20});
 const input=(id:string)=>({requestKey:randomUUID(),customer:'Test Customer',phone:'01712345678',address:'Test road, Dhaka, Bangladesh',zone:'dhaka',items:[{id,size:'M',quantity:2}],discount:100,advance:500});
 test('product create/edit/delete/restore and public visibility',()=>{
@@ -136,4 +136,31 @@ test('product gallery and variations round-trip, and default for legacy rows',()
  assert.throws(()=>saveProduct({...sample(),gallery:['not-a-path']}));
  assert.throws(()=>saveProduct({...sample(),variations:[{id:'var-1',label:'X',image:'not-a-path'}]}));
 });
+test('courier auto-sync settings default on and round-trip',()=>{
+ saveCourier({apiKey:'test-api-value',secretKey:'test-secret-value',baseUrl:'https://portal.steadfast.com.bd/api/v1',autoBook:false});
+ assert.equal(courierSettings().autoSync,true);assert.equal(courierSettings().syncIntervalMinutes,30);
+ saveCourier({apiKey:'',secretKey:'',baseUrl:'https://portal.steadfast.com.bd/api/v1',autoBook:false,autoSync:false,syncIntervalMinutes:60});
+ assert.equal(courierSettings().autoSync,false);assert.equal(courierSettings().syncIntervalMinutes,60);
+ assert.throws(()=>saveCourier({apiKey:'',secretKey:'',baseUrl:'https://portal.steadfast.com.bd/api/v1',autoBook:false,syncIntervalMinutes:1}));
+ saveCourier({apiKey:'',secretKey:'',baseUrl:'https://portal.steadfast.com.bd/api/v1',autoBook:false,autoSync:true,syncIntervalMinutes:30});
+});
+test('sync all updates booked orders, skips terminal ones, isolates failures',async()=>{
+ const p=saveProduct(sample());
+ const mk=async()=>{const o=createOrder(input(p.id),true);setOrderStatus(o.id,'Confirmed');return o;};
+ const delivered=await mk(),transit=await mk(),failing=await mk();
+ const original=globalThis.fetch;
+ globalThis.fetch=async(url,options)=>{const u=String(url);if(u.endsWith('/create_order')){const payload=JSON.parse(String(options?.body));return Response.json({status:200,consignment:{invoice:payload.invoice,consignment_id:456,tracking_code:'TRACK-456',status:'in_review'}});}if(u.includes('/status_by_invoice/'+delivered.id))return Response.json({status:200,delivery_status:'delivered'});if(u.includes('/status_by_invoice/'+transit.id))return Response.json({status:200,delivery_status:'in_transit'});throw new Error('provider down');};
+ try{
+  await bookCourier(delivered.id);await bookCourier(transit.id);await bookCourier(failing.id);
+  const summary=await syncAllCourierOrders('manual');
+  assert.ok(summary.checked>=3);assert.equal(summary.delivered,1);assert.ok(summary.errors>=1);
+  assert.equal(getOrder(delivered.id)!.status,'Delivered');
+  assert.equal(getOrder(transit.id)!.courier?.delivery_status,'in_transit');
+  assert.equal(getOrder(failing.id)!.courier?.delivery_status,'in_review');
+  assert.equal(courierSettings().lastSync?.source,'manual');
+  const second=await syncAllCourierOrders('manual');
+  assert.ok(second.checked<summary.checked);
+ }finally{globalThis.fetch=original;}
+});
+test('auto-sync scheduler starts once and tolerates repeats',()=>{startCourierAutoSync();startCourierAutoSync();});
 after(()=>{db().close();rmSync(dir,{recursive:true,force:true});});
