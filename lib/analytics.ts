@@ -1,5 +1,15 @@
 import {db} from './db.ts';
 import {returnsInWindow} from './returns.ts';
+function channelOf(o:OrderRow){
+ if(o.source==='Admin')return 'Manual order';
+ let utm:{source?:string;fbclid?:string}={};try{utm=JSON.parse(o.utm||'{}');}catch{}
+ const source=(utm.source||'').toLowerCase();
+ if(['facebook','instagram','meta','fb','ig'].includes(source)||utm.fbclid)return 'Meta';
+ if(source==='google')return 'Google';
+ if(source==='tiktok')return 'TikTok';
+ if(source)return source.charAt(0).toUpperCase()+source.slice(1);
+ return 'Direct / organic';
+}
 export type AnalyticsRange=1|7|30|0;
 export type DayPoint={label:string;orders:number;revenue:number};
 export type Analytics={
@@ -13,8 +23,10 @@ export type Analytics={
  courier:{group:string;count:number}[];
  zones:{zone:string;orders:number;revenue:number}[];
  returnReasons:{reason:string;count:number}[];
+ sources:{channel:string;orders:number;revenue:number}[];
+ campaigns:{campaign:string;orders:number;revenue:number}[];
 };
-type OrderRow={id:string;status:string;total:number;subtotal:number;discount:number;delivery:number;advance:number;phone:string;items:string;zone_label:string;created_at:string};
+type OrderRow={id:string;status:string;total:number;subtotal:number;discount:number;delivery:number;advance:number;phone:string;items:string;zone_label:string;created_at:string;source:string;utm:string};
 const DHAKA_OFFSET_MS=6*60*60*1000;
 function dhakaDayStart(daysAgo:number,now=new Date()){
  const dhaka=new Date(now.getTime()+DHAKA_OFFSET_MS);
@@ -27,7 +39,7 @@ function ordersBetween(from:string|null,to:string|null):OrderRow[]{
  const where:string[]=[],params:string[]=[];
  if(from){where.push('created_at>=?');params.push(from);}
  if(to){where.push('created_at<?');params.push(to);}
- return db().prepare('SELECT id,status,total,subtotal,discount,delivery,advance,phone,items,zone_label,created_at FROM orders'+(where.length?' WHERE '+where.join(' AND '):'')).all(...params) as unknown as OrderRow[];
+ return db().prepare('SELECT id,status,total,subtotal,discount,delivery,advance,phone,items,zone_label,created_at,source,utm FROM orders'+(where.length?' WHERE '+where.join(' AND '):'')).all(...params) as unknown as OrderRow[];
 }
 function courierGroup(status:string|null){
  if(status==='delivered')return 'Delivered';
@@ -134,6 +146,8 @@ export function analytics(range:AnalyticsRange):Analytics{
   topSizes:[...sizeMap.entries()].map(([size,quantity])=>({size,quantity})).sort((a,b)=>b.quantity-a.quantity).slice(0,5),
   courier:['Delivered','On the way','In review','Returned / cancelled'].map(group=>({group,count:courierMap.get(group)||0})),
   zones:[...zoneMap.entries()].map(([zone,v])=>({zone,...v})).sort((a,b)=>b.orders-a.orders).slice(0,5),
-  returnReasons:[...windowReturns.reduce((map,r)=>map.set(r.reason,(map.get(r.reason)||0)+1),new Map<string,number>()).entries()].map(([reason,count])=>({reason,count})).sort((a,b)=>b.count-a.count).slice(0,5)
+  returnReasons:[...windowReturns.reduce((map,r)=>map.set(r.reason,(map.get(r.reason)||0)+1),new Map<string,number>()).entries()].map(([reason,count])=>({reason,count})).sort((a,b)=>b.count-a.count).slice(0,5),
+  sources:[...orders.reduce((map,o)=>{const channel=channelOf(o);const entry=map.get(channel)||{orders:0,revenue:0};entry.orders++;if(o.status==='Delivered'||o.status==='Returned')entry.revenue+=o.total;return map.set(channel,entry);},new Map<string,{orders:number;revenue:number}>()).entries()].map(([channel,v])=>({channel,...v})).sort((a,b)=>b.orders-a.orders),
+  campaigns:[...orders.reduce((map,o)=>{let campaign='';try{campaign=JSON.parse(o.utm||'{}').campaign||'';}catch{}if(!campaign)return map;const entry=map.get(campaign)||{orders:0,revenue:0};entry.orders++;if(o.status==='Delivered'||o.status==='Returned')entry.revenue+=o.total;return map.set(campaign,entry);},new Map<string,{orders:number;revenue:number}>()).entries()].map(([campaign,v])=>({campaign,...v})).sort((a,b)=>b.orders-a.orders).slice(0,5)
  };
 }

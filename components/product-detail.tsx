@@ -1,15 +1,17 @@
 'use client';
-import {useState,useRef,type PointerEvent as ReactPointerEvent} from 'react';
+import {useState,useRef,useEffect,type PointerEvent as ReactPointerEvent} from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import {useRouter} from 'next/navigation';
 import {ArrowRight,Minus,Plus,Truck,ShieldCheck,X,Ruler} from 'lucide-react';
 import {Product,money} from '@/lib/catalog';
 import {SalePrice} from './sale-price';
+import {trackViewContent} from './meta-pixel';
 import {useShop} from './shop-provider';
 export function ProductDetail({product:p,stock,storeName,storeLive}:{product:Product;stock:{size:string;stock:number}[];storeName:string;storeLive:boolean}){
  const [size,setSize]=useState(''),[quantity,setQuantity]=useState(1),[error,setError]=useState(''),[view,setView]=useState(p.image),[colour,setColour]=useState(p.color),[zoom,setZoom]=useState(1),{add,cart,ready}=useShop(),guide=useRef<HTMLDialogElement>(null);
  const router=useRouter(),buying=useRef(false);
+ useEffect(()=>{trackViewContent(p);},[p.id]);
  const pointers=useRef(new Map<number,{x:number;y:number}>()),pinchDistance=useRef(0);
  function pointerDown(e:ReactPointerEvent<HTMLDivElement>){e.currentTarget.setPointerCapture(e.pointerId);pointers.current.set(e.pointerId,{x:e.clientX,y:e.clientY});if(pointers.current.size===2){const points=[...pointers.current.values()];pinchDistance.current=Math.hypot(points[0].x-points[1].x,points[0].y-points[1].y);}}
  function pointerMove(e:ReactPointerEvent<HTMLDivElement>){if(!pointers.current.has(e.pointerId))return;pointers.current.set(e.pointerId,{x:e.clientX,y:e.clientY});if(pointers.current.size===2){const points=[...pointers.current.values()];const distance=Math.hypot(points[0].x-points[1].x,points[0].y-points[1].y);if(pinchDistance.current){const delta=(distance-pinchDistance.current)/180;setZoom(value=>Math.min(3,Math.max(1,value+delta)));}pinchDistance.current=distance;}}

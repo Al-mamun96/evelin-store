@@ -19,7 +19,7 @@ export function db() {
     CREATE TABLE IF NOT EXISTS courier (order_id TEXT PRIMARY KEY, state TEXT NOT NULL, consignment_id TEXT, tracking_code TEXT, delivery_status TEXT, message TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT (datetime('now')));`);
   instance.exec('CREATE TABLE IF NOT EXISTS categories (id TEXT PRIMARY KEY, name TEXT NOT NULL, sort INTEGER NOT NULL DEFAULT 0, version INTEGER NOT NULL DEFAULT 1);');
   const columns = instance.prepare('PRAGMA table_info(orders)').all().map(row=>row.name);
-  for (const [name,definition] of [['version','INTEGER NOT NULL DEFAULT 1'],['discount','INTEGER NOT NULL DEFAULT 0'],['advance','INTEGER NOT NULL DEFAULT 0'],['zone_label',"TEXT NOT NULL DEFAULT ''"],['source',"TEXT NOT NULL DEFAULT 'Website'"],['promo',"TEXT NOT NULL DEFAULT ''"]]) {
+  for (const [name,definition] of [['version','INTEGER NOT NULL DEFAULT 1'],['discount','INTEGER NOT NULL DEFAULT 0'],['advance','INTEGER NOT NULL DEFAULT 0'],['zone_label',"TEXT NOT NULL DEFAULT ''"],['source',"TEXT NOT NULL DEFAULT 'Website'"],['promo',"TEXT NOT NULL DEFAULT ''"],['utm',"TEXT NOT NULL DEFAULT ''"]]) {
     if(!columns.includes(name)) instance.exec(`ALTER TABLE orders ADD COLUMN ${name} ${definition}`);
   }
   instance.exec('BEGIN IMMEDIATE');

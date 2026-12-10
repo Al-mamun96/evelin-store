@@ -12,6 +12,7 @@ export async function POST(request:Request) {
     const text=await request.text();if(text.length>16000)return NextResponse.json({error:'Request too large.'},{status:413});
     const data=JSON.parse(text);
     if(!rateLimit('checkout:global',100,60))return NextResponse.json({error:'Please try again in a minute.'},{status:429});
-    const order=createOrder(data);return NextResponse.json(order,{status:201});
+    const ip=(request.headers.get('x-forwarded-for')||'').split(',')[0].trim()||request.headers.get('x-real-ip')||'';
+    const order=createOrder(data,false,{ip,userAgent:request.headers.get('user-agent')||'',eventSourceUrl:request.headers.get('referer')||''});return NextResponse.json(order,{status:201});
   }catch(error){const message=error instanceof Error?error.message:'';return NextResponse.json({error:message.startsWith('[')?'Please check your details and try again.':message||'Unable to place order.'},{status:400});}
 }
