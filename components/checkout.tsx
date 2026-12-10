@@ -5,8 +5,9 @@ import Link from 'next/link';
 import {Check,ArrowRight,ShieldCheck,Tag} from 'lucide-react';
 import {useShop} from './shop-provider';
 import {money} from '@/lib/catalog';
+import {trackInitiateCheckout,trackPurchase,readUtm} from './meta-pixel';
 type Preview={subtotal:number;bundleDiscount:number;couponCode:string;couponDiscount:number;delivery:number;freeDelivery:boolean;total:number};
-export function Checkout({live,zones}:{live:boolean;zones:{id:string;name:string;fee:number}[]}){
+export function Checkout({live,zones,purchaseOnDelivery=false}:{live:boolean;zones:{id:string;name:string;fee:number}[];purchaseOnDelivery?:boolean}){
  const {products,cart,total,clear,add,ready}=useShop(),[zone,setZone]=useState(zones[0].id),[busy,setBusy]=useState(false),[error,setError]=useState(''),[order,setOrder]=useState<{id:string;total:number}|null>(null),key=useRef('');
  const [couponInput,setCouponInput]=useState(''),[appliedCoupon,setAppliedCoupon]=useState(''),[couponError,setCouponError]=useState(''),[preview,setPreview]=useState<Preview|null>(null);
  const [resume,setResume]=useState<{customer:string;phone:string;address:string;note:string}|null>(null),formRef=useRef<HTMLFormElement>(null);
@@ -20,6 +21,8 @@ export function Checkout({live,zones}:{live:boolean;zones:{id:string;name:string
  },[]);
  const shipping=(id:string)=>zones.find(z=>z.id===id)?.fee||0;
  const cartKey=cart.map(i=>i.id+':'+i.size+':'+i.quantity).join('|');
+ const checkoutTracked=useRef(false);
+ useEffect(()=>{if(ready&&cart.length&&!checkoutTracked.current){checkoutTracked.current=true;trackInitiateCheckout(total,cart);}},[ready,cartKey]);
  useEffect(()=>{
   if(!cart.length)return;
   let liveFetch=true;
@@ -28,7 +31,7 @@ export function Checkout({live,zones}:{live:boolean;zones:{id:string;name:string
   // eslint-disable-next-line react-hooks/exhaustive-deps
  },[cartKey,zone,appliedCoupon]);
  const displayTotal=preview?preview.total:total+shipping(zone);
- async function submit(event:FormEvent<HTMLFormElement>){event.preventDefault();if(busy)return;setBusy(true);setError('');const form=new FormData(event.currentTarget);if(!key.current)key.current=newRequestKey();try{const response=await fetch('/api/orders',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({requestKey:key.current,customer:form.get('customer'),phone:form.get('phone'),address:form.get('address'),note:form.get('note'),zone,items:cart,couponCode:appliedCoupon||undefined,leadKey:leadKey(),expectedTotal:displayTotal})});const result=await response.json();if(!response.ok)throw new Error(result.error);setOrder(result);clear();}catch(error){setError(error instanceof Error?error.message:'Could not place your order. Please try again.');}finally{setBusy(false);}}
+ async function submit(event:FormEvent<HTMLFormElement>){event.preventDefault();if(busy)return;setBusy(true);setError('');const form=new FormData(event.currentTarget);if(!key.current)key.current=newRequestKey();try{const response=await fetch('/api/orders',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({requestKey:key.current,customer:form.get('customer'),phone:form.get('phone'),address:form.get('address'),note:form.get('note'),zone,items:cart,couponCode:appliedCoupon||undefined,leadKey:leadKey(),utm:readUtm(),expectedTotal:displayTotal})});const result=await response.json();if(!response.ok)throw new Error(result.error);if(!purchaseOnDelivery)trackPurchase(result.id,result.total,cart.map(i=>{const p=products.find(p=>p.id===i.id);return {id:i.id,quantity:i.quantity,price:p?.price||0};}));setOrder(result);clear();}catch(error){setError(error instanceof Error?error.message:'Could not place your order. Please try again.');}finally{setBusy(false);}}
  if(order)return <section className="empty-state success"><span className="success-check"><Check size={30}/></span><span className="eyebrow">THANK YOU FOR CHOOSING EVELIN</span><h1>It’s <em>yours.</em></h1><p>Your order has been received.</p><strong className="order-number">{order.id}</strong><p>Cash on delivery · {money(order.total)}<br/>Please save your order number for your records.</p><Link className="button" href="/shop">Continue exploring <ArrowRight size={18}/></Link></section>;
  if(!ready)return <p className="section">Loading checkout…</p>;
  if(!cart.length)return <section className="empty-state"><h1>Your bag is empty.</h1><Link className="button" href="/shop">Explore the collection</Link></section>;
