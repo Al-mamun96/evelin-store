@@ -3,6 +3,7 @@ import {z} from 'zod';
 import {db,transaction,audit,changeStock} from './db.ts';
 import {getOrder,setOrderStatus,createOrder,type Order} from './orders.ts';
 import {getProduct} from './products.ts';
+import {fireOrderSms} from './sms.ts';
 import {deliveryFor} from './store-settings.ts';
 export const RETURN_REASONS=['Wrong size','Colour or fabric mismatch','Damaged or defective','Customer refused at door','Changed mind','Seller mistake','Other'] as const;
 export type ReturnItem={id:string;size:string;quantity:number;price:number};
@@ -56,7 +57,7 @@ export function createReturn(raw:unknown){
 }
 export function markRefundPaid(raw:unknown){
  const input=z.object({returnId:z.string().trim().min(1).max(100),method:z.string().trim().min(1).max(30),ref:z.string().trim().max(100).default('')}).parse(raw);
- return transaction(()=>{
+ const result=transaction(()=>{
   tables();
   const row=db().prepare('SELECT * FROM returns WHERE id=?').get(input.returnId) as unknown as ReturnRecord|undefined;
   if(!row)throw new Error('Return not found.');
@@ -65,6 +66,8 @@ export function markRefundPaid(raw:unknown){
   audit('Refund paid',row.order_id,input.returnId+' · '+input.method+(input.ref?' · '+input.ref:''));
   return getOrder(row.order_id)!;
  });
+ fireOrderSms(result,'refund',{refund:result.returns?.find(r=>r.id===input.returnId)?.refund_total||0,method:input.method});
+ return result;
 }
 const exchangeInput=z.object({orderId:z.string().trim().min(1).max(100),itemId:z.string().trim().min(1).max(100),fromSize:z.string().trim().min(1).max(20),toSize:z.string().trim().min(1).max(20),quantity:z.number().int().min(1).max(100),fee:z.number().int().min(0).max(100000),reason:z.enum(RETURN_REASONS).default('Wrong size')});
 export function createExchange(raw:unknown){

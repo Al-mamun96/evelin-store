@@ -1,4 +1,5 @@
 import {encryptSecret,decryptSecret} from './crypto.ts';
+import {fireOrderSms} from './sms.ts';
 import {z} from 'zod';
 import {db,transaction,audit} from './db.ts';
 import {getOrder} from './orders.ts';
@@ -20,7 +21,7 @@ export async function bookCourier(id:string){
  try{
   const result=await call('/create_order',{invoice:id,recipient_name:order.customer,recipient_phone:order.phone,recipient_address:order.address,cod_amount:order.total-order.advance,note:order.note});
   const c=result.consignment;if(!c||!c.consignment_id||!c.tracking_code||c.invoice!==id)throw new Error('Unexpected courier response.');
-  db().prepare("UPDATE courier SET state='booked',consignment_id=?,tracking_code=?,delivery_status=?,message='',updated_at=datetime('now') WHERE order_id=?").run(String(c.consignment_id),String(c.tracking_code),String(c.status||'in_review'),id);audit('Courier booked',id,String(c.consignment_id));return getOrder(id)!;
+  db().prepare("UPDATE courier SET state='booked',consignment_id=?,tracking_code=?,delivery_status=?,message='',updated_at=datetime('now') WHERE order_id=?").run(String(c.consignment_id),String(c.tracking_code),String(c.status||'in_review'),id);audit('Courier booked',id,String(c.consignment_id));const booked=getOrder(id)!;fireOrderSms(booked,'shipped');return booked;
  }catch{db().prepare("UPDATE courier SET state='unknown',message=?,updated_at=datetime('now') WHERE order_id=?").run('Booking outcome is uncertain. Check the merchant portal, then sync by invoice before retrying.',id);audit('Courier needs verification',id);throw new Error('Booking outcome is uncertain. Check Steadfast using invoice '+id+', then use Sync status. Automatic retry is blocked to prevent duplicate parcels.');}
 }
 export async function syncCourier(id:string){const order=getOrder(id);if(!order?.courier)throw new Error('This order has not been submitted to Steadfast.');
