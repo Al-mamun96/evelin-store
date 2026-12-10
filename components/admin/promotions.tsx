@@ -1,0 +1,35 @@
+'use client';
+import {useEffect,useState,FormEvent} from 'react';
+import {Plus,Trash2,AlertTriangle} from 'lucide-react';
+import {money} from '@/lib/catalog';
+import type {Mutate} from './types';
+type Coupon={id:string;code:string;type:string;value:number;maxDiscount:number;minSubtotal:number;usageLimit:number;perPhoneLimit:number;startsAt:string;endsAt:string;category:string;active:boolean;uses:number};
+type Config={bundle:{enabled:boolean;thresholdQty:number;amount:number;repeatable:boolean};freeDeliveryThreshold:number};
+const emptyCoupon={id:'',code:'',type:'percent',value:10,maxDiscount:0,minSubtotal:0,usageLimit:0,perPhoneLimit:0,startsAt:'',endsAt:'',category:'',active:true};
+export function PromotionsEditor({categories,mutate,busy}:{categories:string[];mutate:Mutate;busy:boolean}){
+ const [config,setConfig]=useState<Config|null>(null),[coupons,setCoupons]=useState<Coupon[]>([]),[coupon,setCoupon]=useState(emptyCoupon),[error,setError]=useState('');
+ async function load(){try{const r=await fetch('/api/admin/promotions',{cache:'no-store'});const result=await r.json();if(!r.ok)throw new Error(result.error||'Unable to load promotions.');setConfig(result.config);setCoupons(result.coupons);setError('');}catch(e){setError(e instanceof Error?e.message:'Unable to load promotions.');}}
+ useEffect(()=>{load();},[]);
+ if(!config)return <div className="studio-empty">{error||'Loading promotions…'}</div>;
+ async function saveConfig(e:FormEvent){e.preventDefault();await mutate('/api/admin/promotions',config,'PUT','Automatic offers saved.');}
+ async function saveCouponForm(e:FormEvent){e.preventDefault();const result=await mutate('/api/admin/promotions',{...coupon,id:coupon.id||undefined},'POST','Coupon saved.');if(result?.coupons){setCoupons(result.coupons);setCoupon(emptyCoupon);}}
+ return <><div className="studio-section-head"><div><h2>Promotions</h2><p>Bundle offers, free delivery and coupon codes — applied automatically at checkout.</p></div></div>
+ {error&&<div className="studio-error" role="alert"><AlertTriangle size={19}/>{error}</div>}
+ <form className="studio-card studio-form" onSubmit={saveConfig}><h3>Automatic offers</h3>
+ <label className="check-label"><input type="checkbox" checked={config.bundle.enabled} onChange={e=>setConfig({...config,bundle:{...config.bundle,enabled:e.target.checked}})}/> Bundle discount — any N pieces, save a fixed amount</label>
+ <div className="form-two"><label>Pieces needed<input type="number" min={2} max={100} value={config.bundle.thresholdQty} onChange={e=>setConfig({...config,bundle:{...config.bundle,thresholdQty:Number(e.target.value)}})}/></label><label>Amount off (৳)<input type="number" min={0} value={config.bundle.amount} onChange={e=>setConfig({...config,bundle:{...config.bundle,amount:Number(e.target.value)}})}/></label></div>
+ <label className="check-label"><input type="checkbox" checked={config.bundle.repeatable} onChange={e=>setConfig({...config,bundle:{...config.bundle,repeatable:e.target.checked}})}/> Repeat for every full group (6 pieces = double discount)</label>
+ <label>Free delivery over (৳, 0 = off)<input type="number" min={0} value={config.freeDeliveryThreshold} onChange={e=>setConfig({...config,freeDeliveryThreshold:Number(e.target.value)})}/><small>Checked after bundle and coupon discounts. Your launch offer: any 3 sets −৳300, free delivery over ৳1,500.</small></label>
+ <button className="studio-primary" disabled={busy}>Save automatic offers</button></form>
+ <section className="studio-card"><h3>Coupon codes</h3>
+ {coupons.map(c=><div className="low-stock-row" key={c.id}><div><strong>{c.code}</strong><small>{c.type==='percent'?c.value+'% off':c.type==='fixed'?money(c.value)+' off':'Free delivery'}{c.maxDiscount?' · max '+money(c.maxDiscount):''}{c.minSubtotal?' · min '+money(c.minSubtotal):''}{c.category?' · '+c.category:''} · used {c.uses}{c.usageLimit?' / '+c.usageLimit:''}{c.active?'':' · inactive'}</small></div><span className="row-actions"><button className="studio-secondary" onClick={()=>setCoupon({...c})}>Edit</button><button className="studio-icon danger" aria-label={'Delete '+c.code} disabled={busy} onClick={async()=>{if(!confirm('Delete coupon '+c.code+'?'))return;const result=await mutate('/api/admin/promotions?id='+c.id,undefined,'DELETE','Coupon deleted.');if(result?.coupons)setCoupons(result.coupons);}}><Trash2 size={16}/></button></span></div>)}
+ {!coupons.length&&<p className="studio-hint">No coupons yet. Create your first code below.</p>}
+ <form className="studio-form" onSubmit={saveCouponForm}><h3 style={{marginTop:24}}>{coupon.id?'Edit coupon':'New coupon'}</h3>
+ <div className="form-two"><label>Code<input required value={coupon.code} onChange={e=>setCoupon({...coupon,code:e.target.value.toUpperCase()})} placeholder="EID300"/></label><label>Type<select value={coupon.type} onChange={e=>setCoupon({...coupon,type:e.target.value})}><option value="percent">Percent off</option><option value="fixed">Fixed amount off</option><option value="free_delivery">Free delivery</option></select></label></div>
+ <div className="form-two"><label>{coupon.type==='percent'?'Percent (%)':'Amount (৳)'}<input type="number" min={0} value={coupon.value} onChange={e=>setCoupon({...coupon,value:Number(e.target.value)})}/></label><label>Max discount cap (৳, 0 = none)<input type="number" min={0} value={coupon.maxDiscount} onChange={e=>setCoupon({...coupon,maxDiscount:Number(e.target.value)})}/></label></div>
+ <div className="form-two"><label>Minimum order (৳)<input type="number" min={0} value={coupon.minSubtotal} onChange={e=>setCoupon({...coupon,minSubtotal:Number(e.target.value)})}/></label><label>Category<select value={coupon.category} onChange={e=>setCoupon({...coupon,category:e.target.value})}><option value="">All products</option>{categories.map(c=><option key={c}>{c}</option>)}</select></label></div>
+ <div className="form-two"><label>Total usage limit (0 = unlimited)<input type="number" min={0} value={coupon.usageLimit} onChange={e=>setCoupon({...coupon,usageLimit:Number(e.target.value)})}/></label><label>Uses per customer (0 = unlimited)<input type="number" min={0} value={coupon.perPhoneLimit} onChange={e=>setCoupon({...coupon,perPhoneLimit:Number(e.target.value)})}/></label></div>
+ <div className="form-two"><label>Starts<input type="date" value={coupon.startsAt.slice(0,10)} onChange={e=>setCoupon({...coupon,startsAt:e.target.value})}/></label><label>Ends<input type="date" value={coupon.endsAt.slice(0,10)} onChange={e=>setCoupon({...coupon,endsAt:e.target.value?e.target.value+'T23:59:59Z':''})}/></label></div>
+ <label className="check-label"><input type="checkbox" checked={coupon.active} onChange={e=>setCoupon({...coupon,active:e.target.checked})}/> Active</label>
+ <div className="row-actions"><button className="studio-primary" disabled={busy}><Plus size={16}/> {coupon.id?'Save coupon':'Create coupon'}</button>{coupon.id&&<button type="button" className="studio-secondary" onClick={()=>setCoupon(emptyCoupon)}>Cancel edit</button>}</div></form></section></>;
+}

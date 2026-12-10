@@ -81,7 +81,7 @@ export function createExchange(raw:unknown){
  if(input.quantity>(remainingQuantities(order).get(input.itemId+':'+input.fromSize)||0))throw new Error('Exchange quantity exceeds what the customer still has.');
  const goodsValue=line.price*input.quantity,zoneFee=deliveryFor(order.zone).fee;
  if(input.fee>goodsValue+zoneFee)throw new Error('Exchange fee cannot exceed the item value plus delivery.');
- const replacement=createOrder({requestKey:randomUUID(),customer:order.customer,phone:order.phone,address:order.address,zone:order.zone,note:'Size exchange for '+order.id+': collect '+input.quantity+'× old size '+input.fromSize+' at the doorstep.',items:[{id:input.itemId,size:input.toSize,quantity:input.quantity}],discount:goodsValue+zoneFee-input.fee,advance:0},true);
+ const replacement=createOrder({requestKey:randomUUID(),customer:order.customer,phone:order.phone,address:order.address,zone:order.zone,note:'Size exchange for '+order.id+': collect '+input.quantity+'× old size '+input.fromSize+' at the doorstep.',items:[{id:input.itemId,size:input.toSize,quantity:input.quantity}],discount:goodsValue+zoneFee-input.fee,advance:0,skipPromos:true},true);
  try{
   setOrderStatus(replacement.id,'Confirmed');
   return transaction(()=>{

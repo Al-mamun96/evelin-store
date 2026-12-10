@@ -2,7 +2,7 @@ export type Variation = {id: string; label: string; image: string};
 export type Product = {
   id: string; name: string; category: string; price: number; image: string;
   color: string; hex: string; description: string; fabric: string;
-  sizes: string[]; badge?: string; sizeGuide?: string; costPrice?: number;
+  sizes: string[]; badge?: string; sizeGuide?: string; costPrice?: number; compareAtPrice?: number; saleEndsAt?: string;
   gallery?: string[]; variations?: Variation[]; showVariations?: boolean;
   active?: boolean; deleted?: boolean; version?: number;
 };
@@ -16,4 +16,13 @@ export const products: Product[] = [
   {id:'midnight-panjabi',name:'The Midnight Panjabi',category:'Panjabi',price:2650,image:'/images/midnight.webp',color:'Midnight',hex:'#263341',fabric:'Cotton blend',sizes:['S','M','L','XL','XXL'],description:'A modern wardrobe staple in midnight blue. A refined band collar and long, clean lines give this piece its character.'}
 ];
 export const money = (value: number) => '৳ ' + new Intl.NumberFormat('en-BD').format(value);
+export function effectivePrice(product:Product,now=new Date()):number{
+  const compareAt=product.compareAtPrice||0;
+  if(compareAt>product.price&&product.saleEndsAt&&now.getTime()>=new Date(product.saleEndsAt).getTime())return compareAt;
+  return product.price;
+}
+export function onSale(product:Product,now=new Date()):boolean{
+  const compareAt=product.compareAtPrice||0;
+  return compareAt>product.price&&(!product.saleEndsAt||now.getTime()<new Date(product.saleEndsAt).getTime());
+}
 export const shipping = (zone: string) => zone === 'dhaka' ? 80 : 130;
