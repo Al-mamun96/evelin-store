@@ -12,7 +12,10 @@ function collection(params:ShopParams){
  const normalized=normalizeShopParams(params),products=getProducts(),{category}=normalized;
  if(category&&!getCategories().some(c=>c.name===category)&&!products.some(p=>p.category===category))notFound();
  const selected=products.filter(p=>(!category||p.category===category)&&[p.name,p.category,p.color].join(' ').toLowerCase().includes(normalized.query.toLowerCase()));
- return {...normalized,selected,path:category?categoryUrl(category):'/shop',summary:catalogSummary(products,category)};
+ const categoryDescription=category?getCategories().find(c=>c.name===category)?.description||'':'';
+ const summary=catalogSummary(products,category);
+ if(categoryDescription)summary.description=categoryDescription;
+ return {...normalized,selected,path:category?categoryUrl(category):'/shop',summary};
 }
 export async function generateMetadata({searchParams}:{searchParams:Promise<ShopParams>}){
  const c=collection(await searchParams),metadata=pageMetadata(c.path,c.summary.heading,c.summary.description,c.selected[0]?.image);

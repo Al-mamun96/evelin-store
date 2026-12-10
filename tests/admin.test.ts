@@ -163,4 +163,14 @@ test('sync all updates booked orders, skips terminal ones, isolates failures',as
  }finally{globalThis.fetch=original;}
 });
 test('auto-sync scheduler starts once and tolerates repeats',()=>{startCourierAutoSync();startCourierAutoSync();});
+test('cost price stays admin-only and snapshots into order items',()=>{
+ const p=saveProduct({...sample(),costPrice:900});
+ assert.equal(getProducts('all').find(x=>x.id===p.id)?.costPrice,900);
+ assert.equal(getProducts().find(x=>x.id===p.id)?.costPrice,undefined);
+ const o=createOrder(input(p.id),true);
+ assert.equal(getOrder(o.id)!.items[0].cost,900);
+ saveProduct({...getProduct(p.id)!,costPrice:1000});
+ const edited=editOrder(o.id,{...input(p.id),version:getOrder(o.id)!.version});
+ assert.equal(edited.items[0].cost,900);
+});
 after(()=>{db().close();rmSync(dir,{recursive:true,force:true});});
