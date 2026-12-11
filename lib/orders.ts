@@ -5,6 +5,7 @@ import {getProduct} from './products.ts';
 import {effectivePrice} from './catalog.ts';
 import {calculatePromos,recordCouponUse,type PromoBreakdown} from './promotions.ts';
 import {markRecoveredForOrder} from './checkouts.ts';
+import {autoCheckOrder} from './fraud-check.ts';
 import {firePurchaseForOrder} from './marketing.ts';
 import {fireOrderSms} from './sms.ts';
 import {orderTimeline,type TimelineEvent} from './order-timeline.ts';
@@ -83,7 +84,7 @@ export function createOrder(raw:unknown,admin=false,context:{ip?:string;userAgen
   try{markRecoveredForOrder(id,input.phone,input.leadKey);}catch{}
   audit('Order created',id,admin?'Manual order':'Website order');return {id,total};
  });
- if(!admin){const placed=getOrder(result.id);if(placed){void firePurchaseForOrder(placed,{ip:context.ip,userAgent:context.userAgent,fbp:placed.utm?.fbp,fbc:placed.utm?.fbc,eventSourceUrl:context.eventSourceUrl});fireOrderSms(placed,'placed');}}
+ if(!admin){const placed=getOrder(result.id);if(placed){void firePurchaseForOrder(placed,{ip:context.ip,userAgent:context.userAgent,fbp:placed.utm?.fbp,fbc:placed.utm?.fbc,eventSourceUrl:context.eventSourceUrl});fireOrderSms(placed,'placed');void autoCheckOrder({id:placed.id,phone:placed.phone,customer:placed.customer,total:placed.total});}}
  return result;
 }
 export function editOrder(id:string,raw:unknown){const input=adminSchema.parse(raw);return transaction(()=>{
