@@ -21,7 +21,7 @@ type Settings={enabled:boolean;autoCheck:boolean;alertOnHighRisk:boolean;cacheHo
 const COURIER_FIELDS:[string,string,string][]=[['steadfast','Steadfast','Merchant email'],['pathao','Pathao','Merchant username'],['redx','RedX','Merchant phone (01…)'],['paperfly','Paperfly','Merchant username'],['carrybee','Carrybee','Merchant phone (01…)']];
 export function FraudCheckEditor({mutate,busy}:{mutate:(url:string,body:unknown,method?:string,message?:string)=>Promise<void>;busy:boolean}){
  const [settings,setSettings]=useState<Settings|null>(null);const [passwords,setPasswords]=useState<Record<string,string>>({});const [error,setError]=useState('');const [testPhone,setTestPhone]=useState('');const [testResult,setTestResult]=useState<FraudResult|null>(null);const [testing,setTesting]=useState(false);
- useEffect(()=>{fetch('/api/admin/fraud-check').then(r=>r.json()).then(setSettings).catch(()=>setError('Could not load fraud check settings.'));},[]);
+ useEffect(()=>{fetch('/api/admin/fraud-check').then(async r=>{const data=await r.json().catch(()=>null);if(!r.ok)throw new Error(data?.error||'Could not load fraud check settings.');setSettings(data);}).catch(e=>setError(e instanceof Error?e.message:'Could not load fraud check settings.'));},[]);
  if(!settings)return <div className="studio-empty">{error||'Loading fraud check settings…'}</div>;
  const set=(patch:Partial<Settings>)=>setSettings({...settings,...patch});
  const setCred=(c:string,patch:Partial<{user:string;enabled:boolean}>)=>setSettings({...settings,credentials:{...settings.credentials,[c]:{...settings.credentials[c],...patch}}});
