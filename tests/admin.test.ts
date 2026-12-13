@@ -173,4 +173,19 @@ test('cost price stays admin-only and snapshots into order items',()=>{
  const edited=editOrder(o.id,{...input(p.id),version:getOrder(o.id)!.version});
  assert.equal(edited.items[0].cost,900);
 });
+test('terms page settings default and survive legacy saved settings',()=>{
+ const defaults=defaultSettings();
+ assert.equal(defaults.termsTitle,'Terms & Conditions');
+ assert.ok(defaults.termsBody.length>50);
+ // A settings object saved before the Terms fields existed still parses:
+ // getSettings merges stored values over defaults.
+ const legacy:Record<string,unknown>={...getSettings()};delete legacy.termsTitle;delete legacy.termsBody;
+ db().prepare("INSERT INTO settings VALUES ('store',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(JSON.stringify(legacy));
+ const merged=getSettings();
+ assert.equal(merged.termsTitle,'Terms & Conditions');
+ assert.ok(merged.termsBody.length>50);
+ const saved=saveSettings({...merged,termsBody:'Custom terms for this store.'});
+ assert.equal(getSettings().termsBody,'Custom terms for this store.');
+ assert.equal(saved.version,merged.version+1);
+});
 after(()=>{db().close();rmSync(dir,{recursive:true,force:true});});
