@@ -8,7 +8,7 @@ import { StoreLogo } from './store-logo';
 const serviceIcons=[PackageCheck,Truck,ShieldCheck];
 
 export function Footer({settings}:{settings:StoreSettings}){
-  const categories=getCategories().map(c=>c.name);
+  const categories=getCategories().filter(c=>c.menuVisible).map(c=>c.name);
   const {facebook,instagram,tiktok,socialX,contactEmail}=settings;
   const mobileTagline=settings.mobileFooterTagline.split('\n');
 
