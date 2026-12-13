@@ -39,6 +39,7 @@ export function Footer({settings}:{settings:StoreSettings}){
             <div className="footer-nav">
               <h3>{settings.footerHelpHeading}</h3>
               {settings.footerHelpLinks.map(link=><Link key={link.label+link.href} href={link.href}>{link.label}</Link>)}
+              <Link href="/terms">Terms &amp; Conditions</Link>
             </div>
             <div className="footer-social">
               {facebook&&<a href={facebook} target="_blank" rel="noreferrer" aria-label="Facebook"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M22.675 0h-21.35C.595 0 0 .593 0 1.33v21.342C0 24.104.595 24 1.326 24c.346 0 .691-.008.987-.024V14.707h-2.55V11.04h2.375V8.413c0-2.36 1.38-3.667 3.515-3.667 1.01 0 1.882.076 2.157.109v2.554h-1.49c-1.166 0-1.4.546-1.4 1.38v1.95h2.81l-.365 3.66h-2.435V24c.585.016.972.024 1.294.024 2.56 0 4.32-2.126 4.32-4.495V1.33c0-.737-.6-1.33-1.33-1.33z"/></svg></a>}
@@ -48,6 +49,7 @@ export function Footer({settings}:{settings:StoreSettings}){
             </div>
             <div className="footer-links-mobile">
               {settings.footerHelpLinks.map(link=><Link key={link.label+link.href} href={link.href}>{link.label}</Link>)}
+              <Link href="/terms">Terms &amp; Conditions</Link>
             </div>
             <div className="footer-note">
               <h3>{settings.footerNoteTitle}</h3>
@@ -79,6 +81,7 @@ export function Footer({settings}:{settings:StoreSettings}){
           {/* 4 Important Links above social links */}
           <nav className="mobile-footer-nav" aria-label="Important links">
             {settings.mobileFooterLinks.map((link,i)=><Fragment key={link.label+link.href}>{i>0&&<span className="nav-separator">·</span>}<Link href={link.href}>{link.label}</Link></Fragment>)}
+            <span className="nav-separator">·</span><Link href="/terms">Terms &amp; Conditions</Link>
           </nav>
 
           {/* Contact email */}
